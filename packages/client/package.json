@@ -1,0 +1,19 @@
+{
+  "name": "@youexist/client",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "devDependencies": {
+    "vite": "^8.4.6"
+  },
+  "dependencies": {
+    "@youexist/shared": "workspace:^",
+    "phaser": "^4.3.0"
+  }
+}
