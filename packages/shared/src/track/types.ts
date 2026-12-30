@@ -69,6 +69,8 @@ export interface Track {
     correct: -1 | 1;
     /** Where the scent trail leaks out of the correct branch. */
     scent: { x: number; y: number };
+    /** Index in `solids` of the cap that closes the dead-end lane (-1 if none). */
+    capIndex: number;
   };
   arena: Circle;
   /** The tide stops here: the arena entrance. */

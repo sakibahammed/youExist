@@ -92,7 +92,7 @@ export function createStraightTrack(halfWidth: number, length = 10_000, bottom =
     caches: [],
     pickups: [],
     sections: [{ stage: 0, name: 'Test', bottom, top: -length }],
-    fork: { bottom: -length, top: -length, correct: 1, scent: { x: 0, y: -length } },
+    fork: { bottom: -length, top: -length, correct: 1, scent: { x: 0, y: -length }, capIndex: -1 },
     arena: { x: 0, y: -length, r: 0 },
     tideStopY: -length,
   };

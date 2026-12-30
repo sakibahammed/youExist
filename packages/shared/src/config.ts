@@ -166,15 +166,48 @@ export const CONFIG = {
     /** "Just misses" means passing within this many swimmer radii. */
     nearMissRadii: 3.5,
   },
-  /** Temporary sparring bots until real bots arrive in milestone 1.6. */
-  sparringBots: {
-    followThrottle: 0.55,
-    engageRange: 220,
-    /** Chance per second to dash at a nearby target. */
-    dashAtHumanPerSecond: 0.25,
-    dashAtBotPerSecond: 0.1,
-    /** Bots spread out around the human they follow. */
-    followRadius: 140,
+  slipstream: {
+    /** Swimming within this distance behind someone (px) gives a draft. */
+    range: 120,
+    /** The leader must be within this cone ahead (cosine of the half-angle). */
+    cone: 0.9,
+    /** The leader must be moving this fast and roughly the same way. */
+    minLeaderSpeed: 120,
+    alignment: 0.5,
+    /** You must be moving too. */
+    minSpeed: 60,
+    /** Speed bonus at full draft. */
+    boost: 0.15,
+    /** Draft builds and fades (1/s) so it never pops on and off. */
+    rise: 3,
+    fall: 2.5,
+  },
+  bots: {
+    /** Navigation grid cell size (px). */
+    navCell: 20,
+    /** Personality mix; counts are scaled to however many bots there are. */
+    mix: { bully: 6, drafter: 6, speedrunner: 6, coward: 5, chaos: 6 },
+    defaultSkill: 0.6,
+    /** Skill after this many matches played: gentle at first, then ramping up. */
+    gentleMatches: 3,
+    gentleSkill: 0.25,
+    fullSkillMatches: 12,
+    fullSkill: 0.85,
+    /** Skill spread between individual bots. */
+    skillSpread: 0.12,
+    /** Seconds between decisions (high skill = quicker). */
+    thinkSlow: 0.35,
+    thinkFast: 0.12,
+    /** Mean seconds between mistakes (low skill = more often). */
+    mistakeEveryLow: 2.5,
+    mistakeEveryHigh: 11,
+    /** Chance a bot believes the wrong Fork lane is right. */
+    misledLow: 0.45,
+    misledHigh: 0.08,
+    /** Top throttle by skill. */
+    throttleLow: 0.72,
+    /** Bots stop going after a human who is in last place, and cap pile-ons. */
+    maxBotsOnOneHuman: 2,
   },
   egg: {
     hitsToWin: 5,

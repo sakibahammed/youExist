@@ -55,6 +55,45 @@ export interface Swimmer {
   slowTime: number;
   /** Earned this match; shown on the result screens later. */
   coins: number;
+  /** Slipstream: 0 (none) to 1 (full), and who is being drafted. */
+  draft: number;
+  draftOf: number;
+  /** Total seconds spent drafting, for life story tags. */
+  draftSeconds: number;
+}
+
+export type Persona = 'bully' | 'drafter' | 'speedrunner' | 'coward' | 'chaos';
+
+/** A bot's private state. Plain data, so it can be cloned and replayed. */
+export interface Brain {
+  persona: Persona;
+  skill: number;
+  rng: Rng;
+  /** Believes the wrong Fork lane is right, until it finds the dead end. */
+  misled: boolean;
+  /** Seconds until the next decision refresh. */
+  think: number;
+  /** Smoothed heading toward the goal. */
+  heading: number;
+  /** Swimmer being hunted: id >= 0, -2 - index for a decoy, -1 for none. */
+  target: number;
+  /** Bubble being chased (index into the track's pickups, -1 for none). */
+  pickup: number;
+  /** Mistake: seconds left, drift angle, and time until the next one. */
+  mistake: number;
+  mistakeAngle: number;
+  nextMistake: number;
+  /** Stuck detection. */
+  stuckClock: number;
+  stuckY: number;
+  escape: number;
+  escapeAngle: number;
+  /** Seconds the held item has been carried, and the last try (for retries). */
+  itemAge: number;
+  itemDelay: number;
+  itemRetry: number;
+  /** Drafter: has decided to betray its draft partner. */
+  betray: boolean;
 }
 
 export type ItemKind = 'sugar' | 'shield' | 'shockwave' | 'blob' | 'decoy' | 'magnet';
@@ -154,7 +193,9 @@ export interface MatchState {
   swimmers: Swimmer[];
   /** Events from the most recent tick only. */
   events: MatchEvent[];
-  bots: 'sparring' | 'idle';
+  /** Per-bot AI state, indexed by swimmer id (null for humans). */
+  brains: (Brain | null)[];
+  bots: 'ai' | 'idle';
 }
 
 /** Inputs for one tick, keyed by swimmer id. Missing ids mean "no input". */

@@ -23,6 +23,7 @@ export function testArena(track: Track = createStraightTrack(320), ...swimmers: 
     leader: -1,
     swimmers,
     events: [],
+    brains: [],
     bots: 'idle',
   };
 }

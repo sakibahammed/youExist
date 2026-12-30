@@ -4,7 +4,9 @@ import { createPickups, updateBlobs, updateDecoys, updateLeader, updatePickups, 
 import { CONFIG } from './config';
 import { CALM_WATER, applySwim, integrate, tickTimers, tryDash } from './movement';
 import { createRng, nextRange } from './rng';
-import { sparringBotInput } from './sparringBots';
+import { botInput } from './bots/ai';
+import { createBrains } from './bots/brains';
+import { updateSlipstream } from './slipstream';
 import { generateTrack } from './track/generate';
 import type { Track } from './track/types';
 import { IDLE_INPUT, type InputMap, type MatchState, type PlayerInput, type Swimmer } from './types';
@@ -21,7 +23,9 @@ export interface MatchOptions {
   /** Swimmer ids controlled by people; everyone else is a bot. */
   humanIds?: readonly number[];
   /** 'idle' bots never act (handy for tests). */
-  bots?: 'sparring' | 'idle';
+  bots?: 'ai' | 'idle';
+  /** Bot skill 0..1 (gentle for new players). */
+  skill?: number;
   /** Use this track instead of generating one from the seed (tests). */
   track?: Track;
 }
@@ -54,6 +58,9 @@ export function createSwimmer(id: number, isBot: boolean, x: number, y: number):
     rushTime: 0,
     slowTime: 0,
     coins: 0,
+    draft: 0,
+    draftOf: -1,
+    draftSeconds: 0,
   };
 }
 
@@ -92,7 +99,8 @@ export function createMatch(seed: number, options: MatchOptions = {}): MatchStat
     leader: -1,
     swimmers,
     events: [],
-    bots: options.bots ?? 'sparring',
+    brains: createBrains(seed, swimmers, options.skill ?? CONFIG.bots.defaultSkill),
+    bots: options.bots ?? 'ai',
   };
 }
 
@@ -107,6 +115,7 @@ const env = createEnvSample();
  */
 export function step(state: MatchState, inputs: InputMap, dt: number): void {
   state.events.length = 0;
+  updateSlipstream(state, dt);
 
   for (const s of state.swimmers) {
     tickTimers(s, dt);
@@ -117,6 +126,7 @@ export function step(state: MatchState, inputs: InputMap, dt: number): void {
     }
     const input = inputFor(state, s, inputs, dt);
     sampleEnv(state, s, env);
+    if (s.draft > 0) env.speed *= 1 + CONFIG.slipstream.boost * s.draft;
     if (s.rushTime > 0) env.speed *= CONFIG.items.sugar.boost;
     if (s.slowTime > 0) env.speed *= CONFIG.items.blob.slow;
     if (tryDash(s, input)) state.events.push({ type: 'dash', id: s.id });
@@ -147,5 +157,5 @@ export function step(state: MatchState, inputs: InputMap, dt: number): void {
 
 function inputFor(state: MatchState, s: Swimmer, inputs: InputMap, dt: number): PlayerInput {
   if (!s.isBot) return inputs.get(s.id) ?? IDLE_INPUT;
-  return state.bots === 'sparring' ? sparringBotInput(state, s, dt) : IDLE_INPUT;
+  return state.bots === 'ai' ? botInput(state, s, dt) : IDLE_INPUT;
 }

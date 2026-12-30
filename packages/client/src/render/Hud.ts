@@ -25,6 +25,7 @@ export class Hud {
   private readonly koSub: Phaser.GameObjects.Text;
   private readonly banner: Phaser.GameObjects.Text;
   private readonly slotLabel: Phaser.GameObjects.Text;
+  private readonly draftLabel: Phaser.GameObjects.Text;
   private slot = { x: 0, y: 0, r: 0 };
   private bannerTween: Phaser.Tweens.Tween | undefined;
   private readonly showDashButton: boolean;
@@ -43,6 +44,7 @@ export class Hud {
     this.koSub = this.text(0, 0, '', 26).setOrigin(0.5).setVisible(false).setAlign('center');
     this.banner = this.text(0, 0, '', 46).setOrigin(0.5).setAlpha(0);
     this.slotLabel = this.text(0, 0, '', 18).setOrigin(0.5, 0);
+    this.draftLabel = this.text(244, 36, 'DRAFT +15%', 15).setOrigin(0, 0.5).setColor('#9fe8ff').setVisible(false);
   }
 
   /** Big stage-name banner that fades in and out. */
@@ -86,7 +88,7 @@ export class Hud {
 
   /** Everything this HUD draws, for camera assignment. */
   objects(): Phaser.GameObjects.GameObject[] {
-    return [this.gfx, this.dashLabel, this.koTitle, this.koSub, this.banner, this.slotLabel, ...this.feed.map((f) => f.text)];
+    return [this.gfx, this.dashLabel, this.koTitle, this.koSub, this.banner, this.slotLabel, this.draftLabel, ...this.feed.map((f) => f.text)];
   }
 
   /** Add a line to the knockout feed (newest on top). */
@@ -114,6 +116,7 @@ export class Hud {
     this.drawHealth(g, player);
     this.drawProgress(g, progress);
     this.drawSlot(g, player, itemButton);
+    this.drawDraft(g, player);
     if (this.showDashButton && player.alive) this.drawDashButton(g, player, button);
     this.dashLabel.setVisible(this.showDashButton && player.alive);
 
@@ -127,6 +130,15 @@ export class Hud {
       g.fillStyle(0x000000, 0.45);
       g.fillRect(0, 0, this.width, this.height);
     }
+  }
+
+  /** A thin cyan bar under the health bar while you are drafting. */
+  private drawDraft(g: Phaser.GameObjects.Graphics, s: Swimmer): void {
+    const on = s.alive && s.draft >= 0.05;
+    this.draftLabel.setVisible(on && s.draft > 0.3).setAlpha(s.draft);
+    if (!on) return;
+    g.fillStyle(0x9fe8ff, 0.25 + 0.65 * s.draft);
+    g.fillRoundedRect(16, 40, 220 * s.draft, 6, 3);
   }
 
   private drawSlot(g: Phaser.GameObjects.Graphics, s: Swimmer, button: DashButton): void {

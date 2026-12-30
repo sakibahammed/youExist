@@ -25,7 +25,7 @@ class Builder {
       caches: [],
       pickups: [],
       sections: [],
-      fork: { bottom: 0, top: 0, correct: 1, scent: { x: 0, y: 0 } },
+      fork: { bottom: 0, top: 0, correct: 1, scent: { x: 0, y: 0 }, capIndex: -1 },
       arena: { x: 0, y: 0, r: 0 },
       tideStopY: 0,
     };
@@ -181,6 +181,7 @@ function buildFork(b: Builder, rng: Rng, tunnelHalf: number): void {
   const dividerH = height - dividerStart;
   t.solids.push({ kind: 'block', x: 0, y: base - dividerStart - dividerH / 2, w: dividerWidth, h: dividerH });
   // Dead-end cap across the wrong lane (overlapping the divider and wall so nothing slips past).
+  const capIndex = t.solids.length;
   t.solids.push({ kind: 'block', x: wrong * laneCentre, y: base - (height - 200), w: laneWidth + 40, h: 60 });
   t.caches.push({ x: wrong * laneCentre, y: base - (height - 330) });
   // Cilia push back in both lanes.
@@ -193,6 +194,7 @@ function buildFork(b: Builder, rng: Rng, tunnelHalf: number): void {
     top: base - height,
     correct,
     scent: { x: correct * laneCentre, y: base - (height - 120) },
+    capIndex,
   };
   b.y = base - height;
 }

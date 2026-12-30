@@ -28,6 +28,7 @@ export class SwimmerRenderer {
   /** Squash impulse per swimmer: amplitude and time since it started. */
   private readonly squashAmp: Float64Array;
   private readonly squashAge: Float64Array;
+  private tints: readonly number[] = [];
   private readonly trail: { x: number; y: number }[] = [];
   private trailOwner = -1;
   private readonly ghost: Swimmer = createSwimmer(0, true, 0, 0);
@@ -55,7 +56,9 @@ export class SwimmerRenderer {
     playerId: number,
     frameSeconds: number,
     leaderId: number,
+    tints: readonly number[],
   ): void {
+    this.tints = tints;
     this.clock += frameSeconds;
     for (let i = 0; i < this.squashAge.length; i++) this.squashAge[i]! += frameSeconds;
     this.drawLeaderTrail(g, poses[leaderId], leaderId);
@@ -167,7 +170,7 @@ export class SwimmerRenderer {
     this.tailPhase[s.id] = (this.tailPhase[s.id]! + dt * rate) % 1000;
     const phase = this.tailPhase[s.id]! + s.id;
 
-    const color = isGhost ? 0x9fe8ff : !s.alive ? COLORS.dead : isPlayer ? COLORS.player : COLORS.head;
+    const color = isGhost ? 0x9fe8ff : !s.alive ? COLORS.dead : isPlayer ? COLORS.player : (this.tints[s.id] ?? COLORS.head);
     // Blink while immune after a hit, so it's clear you can't be hit again yet.
     const blink = s.invulnTime > 0 && Math.floor(this.clock * 16) % 2 === 0;
     const alpha = isGhost ? 0.55 : !s.alive ? 0.35 : blink ? 0.45 : 1;
@@ -189,6 +192,19 @@ export class SwimmerRenderer {
       }
       g.fillStyle(0xffd166, 0.18);
       g.fillCircle(pose.x, pose.y, R * 2.2);
+    }
+    if (s.draft > 0.15) {
+      // Slipstream: cyan streaks pointing at the swimmer being drafted.
+      const a = 0.7 * s.draft;
+      g.lineStyle(2.5, 0x9fe8ff, a);
+      for (let i = -1; i <= 1; i++) {
+        const side = i * 7;
+        const x0 = pose.x + Math.cos(pose.angle) * (R + 6) - Math.sin(pose.angle) * side;
+        const y0 = pose.y + Math.sin(pose.angle) * (R + 6) + Math.cos(pose.angle) * side;
+        const flow = (this.clock * 3 + i * 0.3) % 1;
+        const len = 14 + flow * 10;
+        g.lineBetween(x0, y0, x0 + Math.cos(pose.angle) * len, y0 + Math.sin(pose.angle) * len);
+      }
     }
     if (s.slowTime > 0) {
       // Mucus: a sticky green coat with drips.

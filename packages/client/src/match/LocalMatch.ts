@@ -14,6 +14,7 @@ import {
   type MatchOptions,
   type MatchState,
   type PlayerInput,
+  getNavFields,
 } from '@youexist/shared';
 
 /** What the controls produce each frame; the connection adds `seq`. */
@@ -66,8 +67,11 @@ export class LocalMatch implements MatchConnection {
   private seq = 0;
   private events: MatchEvent[] = [];
 
-  constructor(seed: number, bots: MatchOptions['bots'] = 'sparring') {
-    this.state = createMatch(seed, { humanIds: [this.playerId], bots });
+  constructor(seed: number, bots: MatchOptions['bots'] = 'ai', skill?: number) {
+    this.state = createMatch(seed, { humanIds: [this.playerId], bots, ...(skill === undefined ? {} : { skill }) });
+    // Build the bots' navigation maps now, not in the middle of the first frame.
+    const fields = getNavFields(this.state.track);
+    if (this.state.brains.some((b) => b?.misled)) fields.misled();
     this.loop = createFixedLoop(SIM_DT, CONFIG.sim.maxStepsPerFrame);
     this.previous = new Float64Array(this.state.swimmers.length * POSE_FIELDS);
     this.previousCells = new Float64Array(this.state.cells.length * 2);

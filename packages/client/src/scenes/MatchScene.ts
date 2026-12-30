@@ -1,11 +1,12 @@
 import Phaser from 'phaser';
-import { CONFIG, clamp, halfWidthAt, sectionAt, type KnockoutCause, type MatchEvent } from '@youexist/shared';
+import { CONFIG, clamp, halfWidthAt, sectionAt, skillFor, swimmerName, type KnockoutCause, type MatchEvent, type Persona } from '@youexist/shared';
 import { Controls, STICK_RADIUS } from '../input/Controls';
 import { LocalMatch, type MatchConnection, type Pose } from '../match/LocalMatch';
 import { Backdrop } from '../render/Backdrop';
 import { Effects } from '../render/Effects';
 import { Hud } from '../render/Hud';
 import { ITEM_STYLES } from '../render/itemStyle';
+import { recordMatchStarted } from '../progress';
 import { SwimmerRenderer } from '../render/SwimmerRenderer';
 import { MOODS, moodAt, type Mood } from '../render/moods';
 import { TrackRenderer } from '../render/TrackRenderer';
@@ -35,6 +36,15 @@ const JUICE = {
   pauseKnockout: 0.12,
 } as const;
 
+/** Head tint per bot personality, so you can tell the bullies from the cowards at a glance. */
+const PERSONA_TINTS: Record<Persona, number> = {
+  bully: 0xffb3b3,
+  drafter: 0xb3d9ff,
+  speedrunner: 0xfff3b3,
+  coward: 0xc4ffc4,
+  chaos: 0xe6c2ff,
+};
+
 const HINT_FADE_DELAY_MS = 3500;
 const RESTART_DELAY_MS = 900;
 
@@ -49,6 +59,7 @@ export class MatchScene extends Phaser.Scene {
   private readonly mood: Mood = { ...MOODS[0]! };
   private cellPoses: Pose[] = [];
   private stage = -1;
+  private tints: number[] = [];
   private tideAlarm = 0;
   private swimmerGfx!: Phaser.GameObjects.Graphics;
   private stickGfx!: Phaser.GameObjects.Graphics;
@@ -68,7 +79,10 @@ export class MatchScene extends Phaser.Scene {
   create(): void {
     this.hintFading = false;
     this.freeze = 0;
-    this.match = new LocalMatch(Date.now() >>> 0);
+    // Bots start gentle and get tougher as this device plays more matches.
+    const played = recordMatchStarted() - 1;
+    this.match = new LocalMatch(Date.now() >>> 0, 'ai', skillFor(played));
+    this.tints = this.match.state.brains.map((b) => (b ? PERSONA_TINTS[b.persona] : 0));
     this.poses = this.match.state.swimmers.map((s) => ({ x: s.x, y: s.y, angle: s.angle }));
     this.cellPoses = this.match.state.cells.map((c) => ({ x: c.x, y: c.y, angle: 0 }));
     this.stage = -1;
@@ -149,7 +163,7 @@ export class MatchScene extends Phaser.Scene {
     this.trackRenderer.draw(camera, this.mood, this.time.now / 1000, tideY, this.cellPoses, this.match.state.cells, this.match.state.pickups);
     this.swimmerGfx.clear();
     const state = this.match.state;
-    this.swimmerRenderer.draw(this.swimmerGfx, state.swimmers, this.poses, this.match.playerId, dt, state.leader);
+    this.swimmerRenderer.draw(this.swimmerGfx, state.swimmers, this.poses, this.match.playerId, dt, state.leader, this.tints);
     for (const d of state.decoys) this.swimmerRenderer.drawDecoy(this.swimmerGfx, d, alpha, dt);
     for (const b of state.blobs) this.swimmerRenderer.drawBlob(this.swimmerGfx, b, alpha);
     this.effects.update(dt);
@@ -350,8 +364,7 @@ export class MatchScene extends Phaser.Scene {
   }
 
   private name(id: number, asObject = false): string {
-    if (id === this.match.playerId) return asObject ? 'you' : 'You';
-    return `Bot ${id}`;
+    return swimmerName(id, this.match.playerId, asObject);
   }
 
   private shake(s: { ms: number; intensity: number }): void {
