@@ -15,13 +15,22 @@ export interface StickView {
   knobY: number;
 }
 
-type Keys = Record<'up' | 'down' | 'left' | 'right', Phaser.Input.Keyboard.Key[]>;
+type Keys = Record<'up' | 'down' | 'left' | 'right' | 'dash', Phaser.Input.Keyboard.Key[]>;
+
+/** On-screen dash button for touch, in screen space. */
+export interface DashButton {
+  x: number;
+  y: number;
+  radius: number;
+  pressed: boolean;
+}
 
 /**
  * Turns mouse, keyboard and touch into a swim angle + throttle.
  * - Mouse: the swimmer follows the cursor; distance from it sets speed.
  * - Keyboard: WASD / arrows at full speed; wins while any key is held.
  * - Touch: press anywhere to place a floating stick; drag to steer.
+ * Dash: Space or left click on desktop; the DASH button on touch.
  */
 export class Controls {
   readonly stick: StickView = { active: false, baseX: 0, baseY: 0, knobX: 0, knobY: 0 };
@@ -30,7 +39,10 @@ export class Controls {
 
   private readonly scene: Phaser.Scene;
   private readonly keys: Keys | null;
+  readonly dashButton: DashButton = { x: 0, y: 0, radius: 0, pressed: false };
   private stickPointerId = -1;
+  private dashPointerId = -1;
+  private dashQueued = false;
   private mouseActive = false;
   private readonly worldPoint = new Phaser.Math.Vector2();
 
@@ -55,6 +67,19 @@ export class Controls {
 
   /** Current input, given where the player's swimmer is in the world. */
   read(playerX: number, playerY: number, camera: Phaser.Cameras.Scene2D.Camera): InputDraft {
+    const keyDash = this.keys?.dash.some((k) => Phaser.Input.Keyboard.JustDown(k)) ?? false;
+    const dash = this.dashQueued || keyDash;
+    this.dashQueued = false;
+    if (dash) this.touched = true;
+    return { ...this.readMovement(playerX, playerY, camera), dash };
+  }
+
+  /** Place the touch dash button (screen space). Radius 0 hides it. */
+  setDashButton(x: number, y: number, radius: number): void {
+    Object.assign(this.dashButton, { x, y, radius });
+  }
+
+  private readMovement(playerX: number, playerY: number, camera: Phaser.Cameras.Scene2D.Camera): InputDraft {
     const kb = this.readKeyboard();
     if (kb) return kb;
 
@@ -96,6 +121,7 @@ export class Controls {
       down: add(K.S, K.DOWN),
       left: add(K.A, K.LEFT),
       right: add(K.D, K.RIGHT),
+      dash: add(K.SPACE),
     };
   }
 
@@ -113,9 +139,17 @@ export class Controls {
     this.touched = true;
     if (!p.wasTouch) {
       this.mouseActive = true;
+      if (p.leftButtonDown()) this.dashQueued = true;
       return;
     }
-    if (this.stickPointerId !== -1) return; // a second finger is for the dash button later
+    const b = this.dashButton;
+    if (b.radius > 0 && Math.hypot(p.x - b.x, p.y - b.y) <= b.radius * 1.15) {
+      this.dashQueued = true;
+      this.dashPointerId = p.id;
+      b.pressed = true;
+      return;
+    }
+    if (this.stickPointerId !== -1) return;
     this.stickPointerId = p.id;
     Object.assign(this.stick, { active: true, baseX: p.x, baseY: p.y, knobX: p.x, knobY: p.y });
   }
@@ -140,6 +174,11 @@ export class Controls {
   }
 
   private onPointerUp(p: Phaser.Input.Pointer): void {
+    if (p.id === this.dashPointerId) {
+      this.dashPointerId = -1;
+      this.dashButton.pressed = false;
+      return;
+    }
     if (p.id !== this.stickPointerId) return;
     this.stickPointerId = -1;
     this.stick.active = false;

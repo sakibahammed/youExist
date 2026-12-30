@@ -1,0 +1,178 @@
+import { CONFIG } from './config';
+import { clamp } from './math';
+import { dashAge, isDashing } from './movement';
+import type { MatchState, Swimmer } from './types';
+
+/**
+ * Closest approach of B relative to A during this tick, given B-A offset
+ * (px, py) and B-A displacement (dx, dy). Swept, so fast dashers can't
+ * tunnel through each other. Returns the squared distance.
+ */
+function closestApproach2(px: number, py: number, dx: number, dy: number): number {
+  const dd = dx * dx + dy * dy;
+  const t = dd > 0 ? clamp(-(px * dx + py * dy) / dd, 0, 1) : 0;
+  const cx = px + dx * t;
+  const cy = py + dy * t;
+  return cx * cx + cy * cy;
+}
+
+/** Is `a` moving toward `b` (within ~60 degrees)? */
+function headingToward(a: Swimmer, b: Swimmer): boolean {
+  const ox = b.x - a.x;
+  const oy = b.y - a.y;
+  const speed = Math.hypot(a.vx, a.vy);
+  const dist = Math.hypot(ox, oy);
+  if (speed === 0 || dist === 0) return false;
+  return (a.vx * ox + a.vy * oy) / (speed * dist) > 0.5;
+}
+
+/** Unit vector from a to b, falling back to a's heading if they overlap exactly. */
+function direction(a: Swimmer, b: Swimmer): { x: number; y: number } {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const d = Math.hypot(dx, dy);
+  return d > 1e-6 ? { x: dx / d, y: dy / d } : { x: Math.cos(a.angle), y: Math.sin(a.angle) };
+}
+
+function launch(s: Swimmer, dirX: number, dirY: number, speed: number, seconds: number): void {
+  s.vx = dirX * speed;
+  s.vy = dirY * speed;
+  s.knockTime = seconds;
+  s.wallSlammed = false;
+}
+
+/** Apply damage, credit the attacker, and knock out at 0 health. */
+export function damage(state: MatchState, victim: Swimmer, amount: number, by: number): void {
+  if (!victim.alive) return;
+  victim.health = Math.max(0, victim.health - amount);
+  if (by >= 0) {
+    victim.lastHitBy = by;
+    victim.lastHitTime = state.time;
+  }
+  if (victim.health === 0) {
+    victim.alive = false;
+    victim.dashTime = 0;
+    const credited = state.time - victim.lastHitTime <= CONFIG.bump.creditSeconds ? victim.lastHitBy : -1;
+    victim.knockedOutBy = credited;
+    state.events.push({ type: 'knockout', victim: victim.id, by: credited });
+  }
+}
+
+function hit(state: MatchState, attacker: Swimmer, victim: Swimmer): void {
+  const b = CONFIG.bump;
+  const dir = direction(attacker, victim);
+  // Knock along the line between them, blended with the attacker's heading,
+  // so a hit sends the victim where the attacker was aiming.
+  let kx = dir.x + Math.cos(attacker.angle);
+  let ky = dir.y + Math.sin(attacker.angle);
+  const k = Math.hypot(kx, ky) || 1;
+  kx /= k;
+  ky /= k;
+
+  launch(victim, kx, ky, b.knockbackSpeed, b.knockSeconds);
+  victim.invulnTime = b.invulnSeconds;
+  victim.dashTime = 0;
+  attacker.dashTime = 0;
+  attacker.vx *= b.attackerRecoil;
+  attacker.vy *= b.attackerRecoil;
+
+  state.events.push({
+    type: 'hit',
+    attacker: attacker.id,
+    victim: victim.id,
+    x: (attacker.x + victim.x) / 2,
+    y: (attacker.y + victim.y) / 2,
+    damage: b.damage,
+  });
+  damage(state, victim, b.damage, attacker.id);
+}
+
+function clash(state: MatchState, a: Swimmer, b: Swimmer): void {
+  const { knockbackSpeed, knockSeconds } = CONFIG.clash;
+  const dir = direction(a, b);
+  a.dashTime = 0;
+  b.dashTime = 0;
+  launch(a, -dir.x, -dir.y, knockbackSpeed, knockSeconds);
+  launch(b, dir.x, dir.y, knockbackSpeed, knockSeconds);
+  state.events.push({ type: 'clash', a: a.id, b: b.id, x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+}
+
+/** `dodger` just started a dash and `attacker` dashed past without contact. */
+function tryDodge(state: MatchState, dodger: Swimmer, attacker: Swimmer): void {
+  if (!isDashing(dodger) || dodger.dodgeAwarded || dashAge(dodger) > CONFIG.dodge.windowSeconds) return;
+  if (!isDashing(attacker) || !headingToward(attacker, dodger)) return;
+  dodger.dodgeAwarded = true;
+  dodger.dashCooldown = 0;
+  state.events.push({ type: 'dodge', id: dodger.id, from: attacker.id });
+}
+
+/**
+ * Resolve dash contacts for this tick, before anyone moves:
+ * hits, clashes and perfect dodges. Pairs are visited in id order so the
+ * result is deterministic.
+ */
+export function resolveDashes(state: MatchState, dt: number): void {
+  const list = state.swimmers;
+  const r = CONFIG.swimmer.radius;
+  const contact = 2 * r * CONFIG.bump.hitReach;
+  const nearMiss = r * CONFIG.dodge.nearMissRadii;
+
+  for (let i = 0; i < list.length; i++) {
+    const a = list[i]!;
+    if (!a.alive) continue;
+    for (let j = i + 1; j < list.length; j++) {
+      const b = list[j]!;
+      if (!b.alive) continue;
+      const aDash = isDashing(a);
+      const bDash = isDashing(b);
+      if (!aDash && !bDash) continue;
+
+      const d2 = closestApproach2(b.x - a.x, b.y - a.y, (b.vx - a.vx) * dt, (b.vy - a.vy) * dt);
+
+      if (d2 < contact * contact) {
+        if (aDash && bDash) clash(state, a, b);
+        else if (aDash && headingToward(a, b) && b.invulnTime <= 0) hit(state, a, b);
+        else if (bDash && headingToward(b, a) && a.invulnTime <= 0) hit(state, b, a);
+      } else if (d2 < nearMiss * nearMiss) {
+        tryDodge(state, a, b);
+        tryDodge(state, b, a);
+      }
+    }
+  }
+}
+
+/** Knocked into a wall hard enough: bonus damage, credited to the last hitter. */
+export function checkWallSlam(state: MatchState, s: Swimmer, impactSpeed: number): void {
+  const b = CONFIG.bump;
+  if (s.knockTime <= 0 || s.wallSlammed || impactSpeed < b.wallSlamMinSpeed || !s.alive) return;
+  s.wallSlammed = true;
+  const by = state.time - s.lastHitTime <= b.creditSeconds ? s.lastHitBy : -1;
+  state.events.push({ type: 'wallSlam', victim: s.id, by, x: s.x, y: s.y, damage: b.wallSlamBonus });
+  damage(state, s, b.wallSlamBonus, by);
+}
+
+/** Push overlapping live swimmers apart so nobody stacks. Positional only. */
+export function separate(state: MatchState): void {
+  const list = state.swimmers;
+  const min = CONFIG.swimmer.radius * 2;
+  for (let i = 0; i < list.length; i++) {
+    const a = list[i]!;
+    if (!a.alive) continue;
+    for (let j = i + 1; j < list.length; j++) {
+      const b = list[j]!;
+      if (!b.alive) continue;
+      const dx = b.x - a.x;
+      const dy = b.y - a.y;
+      const d2 = dx * dx + dy * dy;
+      if (d2 >= min * min) continue;
+      const d = Math.sqrt(d2);
+      const nx = d > 1e-6 ? dx / d : 1;
+      const ny = d > 1e-6 ? dy / d : 0;
+      const push = (min - d) / 2;
+      a.x -= nx * push;
+      a.y -= ny * push;
+      b.x += nx * push;
+      b.y += ny * push;
+    }
+  }
+}

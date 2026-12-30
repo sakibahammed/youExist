@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { CONFIG, SIM_DT } from './config';
 import { angleDelta } from './math';
+import { createSwimmer } from './match';
 import { applySwim, integrate } from './movement';
 import { IDLE_INPUT, type PlayerInput, type Swimmer } from './types';
 
 function swimmer(overrides: Partial<Swimmer> = {}): Swimmer {
-  return { id: 0, isBot: false, x: 0, y: 0, vx: 0, vy: 0, angle: -Math.PI / 2, health: 100, ...overrides };
+  return { ...createSwimmer(0, false, 0, 0), ...overrides };
 }
 
 function input(angle: number, throttle = 1): PlayerInput {

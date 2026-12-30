@@ -10,6 +10,8 @@ import {
   sanitizeInput,
   step,
   type FixedLoop,
+  type MatchEvent,
+  type MatchOptions,
   type MatchState,
   type PlayerInput,
 } from '@youexist/shared';
@@ -30,8 +32,13 @@ export interface Pose {
 export interface MatchConnection {
   readonly playerId: number;
   readonly state: MatchState;
-  /** Latest input from the controls; used for every tick until replaced. */
+  /**
+   * Latest input from the controls; used for every tick until replaced.
+   * `dash: true` is a one-shot press: it is held until a tick consumes it.
+   */
   setInput(input: InputDraft): void;
+  /** Events since the last call, oldest first. */
+  drainEvents(): MatchEvent[];
   /** Advance by real frame time. Returns the 0..1 render interpolation alpha. */
   update(frameSeconds: number): number;
   /** Swimmer pose blended between the previous and current tick. */
@@ -48,10 +55,12 @@ export class LocalMatch implements MatchConnection {
   private readonly previous: Float64Array;
   private readonly inputs = new Map<number, PlayerInput>();
   private draft: InputDraft = IDLE_INPUT;
+  private dashPending = false;
   private seq = 0;
+  private events: MatchEvent[] = [];
 
-  constructor(seed: number) {
-    this.state = createMatch(seed, [this.playerId]);
+  constructor(seed: number, bots: MatchOptions['bots'] = 'sparring') {
+    this.state = createMatch(seed, { humanIds: [this.playerId], bots });
     this.loop = createFixedLoop(SIM_DT, CONFIG.sim.maxStepsPerFrame);
     this.previous = new Float64Array(this.state.swimmers.length * POSE_FIELDS);
     this.snapshot();
@@ -59,14 +68,23 @@ export class LocalMatch implements MatchConnection {
 
   setInput(input: InputDraft): void {
     this.draft = input;
+    if (input.dash) this.dashPending = true;
+  }
+
+  drainEvents(): MatchEvent[] {
+    const out = this.events;
+    this.events = [];
+    return out;
   }
 
   update(frameSeconds: number): number {
     const { steps, alpha } = advanceFrame(this.loop, frameSeconds);
     for (let i = 0; i < steps; i++) {
       this.snapshot();
-      this.inputs.set(this.playerId, sanitizeInput({ ...this.draft, seq: ++this.seq }));
+      this.inputs.set(this.playerId, sanitizeInput({ ...this.draft, dash: this.dashPending, seq: ++this.seq }));
+      this.dashPending = false;
       step(this.state, this.inputs, SIM_DT);
+      this.events.push(...this.state.events);
     }
     return alpha;
   }

@@ -13,7 +13,7 @@ describe('LocalMatch', () => {
   });
 
   it('applies the latest input to the player only', () => {
-    const match = new LocalMatch(1);
+    const match = new LocalMatch(1, 'idle');
     const bot = match.state.swimmers[1]!;
     const botStart = { x: bot.x, y: bot.y };
     const startY = match.state.swimmers[0]!.y;
@@ -35,7 +35,7 @@ describe('LocalMatch', () => {
   });
 
   it('interpolates poses between the previous and current tick', () => {
-    const match = new LocalMatch(1);
+    const match = new LocalMatch(1, 'idle');
     match.setInput(up);
     match.update(SIM_DT * 10);
     const previousY = match.state.swimmers[0]!.y;
@@ -47,5 +47,17 @@ describe('LocalMatch', () => {
     expect(pose(0).y).toBeCloseTo(previousY, 9);
     expect(pose(1).y).toBeCloseTo(currentY, 9);
     expect(pose(0.5).y).toBeCloseTo((previousY + currentY) / 2, 9);
+  });
+
+  it('delivers a dash press to exactly one tick, even across frames with no tick', () => {
+    const match = new LocalMatch(1, 'idle');
+    match.update(SIM_DT * 0.5); // part-way into a tick
+    match.setInput({ ...up, dash: true });
+    match.update(SIM_DT * 0.1); // no tick this frame: press must survive
+    match.setInput({ ...up, dash: false });
+    match.update(SIM_DT * 3);
+    const dashes = match.drainEvents().filter((e) => e.type === 'dash');
+    expect(dashes).toEqual([{ type: 'dash', id: 0 }]);
+    expect(match.drainEvents()).toEqual([]);
   });
 });

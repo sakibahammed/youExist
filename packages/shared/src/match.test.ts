@@ -5,7 +5,7 @@ import { IDLE_INPUT } from './types';
 
 describe('createMatch', () => {
   it('fills the match with swimmers, bots in every non-human slot', () => {
-    const state = createMatch(1, [0]);
+    const state = createMatch(1, { humanIds: [0] });
     expect(state.swimmers).toHaveLength(CONFIG.match.swimmers);
     expect(state.swimmers.filter((s) => !s.isBot).map((s) => s.id)).toEqual([0]);
     expect(state.swimmers.every((s) => s.health === CONFIG.swimmer.maxHealth)).toBe(true);
@@ -26,7 +26,7 @@ describe('step', () => {
   });
 
   it('coasts an idle swimmer forward while it slows down', () => {
-    const state = createMatch(1);
+    const state = createMatch(1, { bots: 'idle' });
     const s = state.swimmers[0]!;
     const startY = s.y;
     s.vy = -90;
@@ -36,9 +36,9 @@ describe('step', () => {
     expect(s.vy).toBeLessThan(0);
   });
 
-  it('gives identical results for the same seed and inputs', () => {
+  it('gives identical results for the same seed and inputs (bots included)', () => {
     const run = () => {
-      const state = createMatch(77, [0, 1]);
+      const state = createMatch(77, { humanIds: [0, 1] });
       for (let t = 0; t < 300; t++) {
         const inputs = new Map([
           [0, { ...IDLE_INPUT, seq: t, angle: Math.sin(t * 0.05) * 3, throttle: 1 }],

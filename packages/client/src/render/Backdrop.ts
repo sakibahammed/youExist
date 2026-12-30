@@ -35,6 +35,10 @@ export class Backdrop {
     }
   }
 
+  objects(): Phaser.GameObjects.GameObject[] {
+    return this.layers.map((l) => l.sprite);
+  }
+
   resize(width: number, height: number): void {
     for (const { sprite } of this.layers) sprite.setSize(width, height);
   }

@@ -4,5 +4,7 @@ export * from './math';
 export * from './types';
 export * from './input';
 export * from './movement';
+export * from './combat';
+export * from './sparringBots';
 export * from './match';
 export * from './fixedLoop';
