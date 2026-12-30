@@ -29,10 +29,65 @@ export const CONFIG = {
     minThrottle: 0.05,
   },
   track: {
-    /** Temporary straight arena until the real track arrives in milestone 1.4. */
-    width: 640,
-    /** Fraction of sideways speed kept (and reversed) when hitting a wall. */
+    /** Fraction of speed kept (and reversed) when hitting a wall or block. */
     wallBounce: 0.3,
+    /** Start area below y = 0, where the grid sits. */
+    startDepth: 400,
+    /** Walls ease between stage widths over this distance. */
+    transition: 260,
+    stages: [
+      { name: 'The Acid Bay', halfWidth: 380, chunks: 5 },
+      { name: 'The Gate', halfWidth: 330, chunks: 5 },
+      { name: 'The Great Chamber', halfWidth: 460, chunks: 5 },
+      { name: 'The Tunnel', halfWidth: 240, chunks: 4 },
+    ],
+    fork: {
+      height: 1300,
+      /** Half-width once the tunnel opens up around the divider. */
+      halfWidth: 420,
+      dividerWidth: 120,
+    },
+    arena: {
+      name: 'The Egg Arena',
+      radius: 520,
+    },
+  },
+  hazards: {
+    acidDps: 14,
+    /** Speed multipliers. */
+    mucusSpeed: 0.45,
+    channelSpeed: 1.3,
+    /** Current strength at the side edges of its area, relative to the middle. */
+    currentEdge: 0.35,
+    bounceSpeed: 600,
+    bounceKnockSeconds: 0.25,
+  },
+  tide: {
+    /** Starts this far below the start line, so the grid is safe at first. */
+    startY: 460,
+    graceSeconds: 10,
+    startSpeed: 95,
+    /** px/s gained per second, so the pressure keeps building. */
+    accel: 1,
+    maxSpeed: 230,
+    dps: 15,
+    slow: 0.7,
+  },
+  cell: {
+    radius: 34,
+    speed: 150,
+    /** How quickly it turns its velocity toward its target (1/s). */
+    response: 2.5,
+    aggroRange: 420,
+    /** Never strays further than this from its home. */
+    leash: 650,
+    damage: 30,
+    holdSeconds: 1,
+    spitSpeed: 560,
+    spitKnockSeconds: 0.45,
+    /** Ignores the swimmer it just spat out for this long. */
+    ignoreSeconds: 1.5,
+    invulnAfterSpit: 0.6,
   },
   dash: {
     speedMultiplier: 2,

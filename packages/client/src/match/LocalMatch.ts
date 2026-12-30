@@ -43,6 +43,10 @@ export interface MatchConnection {
   update(frameSeconds: number): number;
   /** Swimmer pose blended between the previous and current tick. */
   pose(id: number, alpha: number, out: Pose): Pose;
+  /** White blood cell position blended between ticks. */
+  cellPose(id: number, alpha: number, out: Pose): Pose;
+  /** Tide front (world y) blended between ticks. */
+  tideY(alpha: number): number;
 }
 
 const POSE_FIELDS = 3;
@@ -53,6 +57,8 @@ export class LocalMatch implements MatchConnection {
   readonly state: MatchState;
   private readonly loop: FixedLoop;
   private readonly previous: Float64Array;
+  private readonly previousCells: Float64Array;
+  private previousTide = 0;
   private readonly inputs = new Map<number, PlayerInput>();
   private draft: InputDraft = IDLE_INPUT;
   private dashPending = false;
@@ -63,6 +69,7 @@ export class LocalMatch implements MatchConnection {
     this.state = createMatch(seed, { humanIds: [this.playerId], bots });
     this.loop = createFixedLoop(SIM_DT, CONFIG.sim.maxStepsPerFrame);
     this.previous = new Float64Array(this.state.swimmers.length * POSE_FIELDS);
+    this.previousCells = new Float64Array(this.state.cells.length * 2);
     this.snapshot();
   }
 
@@ -99,7 +106,25 @@ export class LocalMatch implements MatchConnection {
     return out;
   }
 
+  cellPose(id: number, alpha: number, out: Pose): Pose {
+    const c = this.state.cells[id];
+    if (!c) throw new Error(`No cell ${id}`);
+    out.x = lerp(this.previousCells[id * 2]!, c.x, alpha);
+    out.y = lerp(this.previousCells[id * 2 + 1]!, c.y, alpha);
+    out.angle = 0;
+    return out;
+  }
+
+  tideY(alpha: number): number {
+    return lerp(this.previousTide, this.state.tide.y, alpha);
+  }
+
   private snapshot(): void {
+    this.state.cells.forEach((c, id) => {
+      this.previousCells[id * 2] = c.x;
+      this.previousCells[id * 2 + 1] = c.y;
+    });
+    this.previousTide = this.state.tide.y;
     const prev = this.previous;
     this.state.swimmers.forEach((s, id) => {
       const i = id * POSE_FIELDS;

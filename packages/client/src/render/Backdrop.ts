@@ -35,6 +35,11 @@ export class Backdrop {
     }
   }
 
+  /** Colour the motes to match the stage mood. */
+  tint(color: number): void {
+    for (const { sprite } of this.layers) sprite.setTint(color);
+  }
+
   objects(): Phaser.GameObjects.GameObject[] {
     return this.layers.map((l) => l.sprite);
   }

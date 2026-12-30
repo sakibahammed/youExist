@@ -1,7 +1,7 @@
 import { CONFIG } from './config';
 import { clamp } from './math';
 import { dashAge, isDashing } from './movement';
-import type { MatchState, Swimmer } from './types';
+import type { KnockoutCause, MatchState, Swimmer } from './types';
 
 /**
  * Closest approach of B relative to A during this tick, given B-A offset
@@ -41,8 +41,17 @@ function launch(s: Swimmer, dirX: number, dirY: number, speed: number, seconds: 
   s.wallSlammed = false;
 }
 
-/** Apply damage, credit the attacker, and knock out at 0 health. */
-export function damage(state: MatchState, victim: Swimmer, amount: number, by: number): void {
+/** Who gets credit if this swimmer is knocked out now: their last hitter, if recent. */
+export function creditFor(state: MatchState, victim: Swimmer): number {
+  return state.time - victim.lastHitTime <= CONFIG.bump.creditSeconds ? victim.lastHitBy : -1;
+}
+
+/**
+ * Apply damage and knock out at 0 health. `by` is a direct attacker (-1 for
+ * the environment); environmental knockouts are credited to whoever shoved
+ * the victim there, if it was recent.
+ */
+export function damage(state: MatchState, victim: Swimmer, amount: number, by: number, cause: KnockoutCause): void {
   if (!victim.alive) return;
   victim.health = Math.max(0, victim.health - amount);
   if (by >= 0) {
@@ -52,9 +61,9 @@ export function damage(state: MatchState, victim: Swimmer, amount: number, by: n
   if (victim.health === 0) {
     victim.alive = false;
     victim.dashTime = 0;
-    const credited = state.time - victim.lastHitTime <= CONFIG.bump.creditSeconds ? victim.lastHitBy : -1;
+    const credited = creditFor(state, victim);
     victim.knockedOutBy = credited;
-    state.events.push({ type: 'knockout', victim: victim.id, by: credited });
+    state.events.push({ type: 'knockout', victim: victim.id, by: credited, cause });
   }
 }
 
@@ -84,7 +93,7 @@ function hit(state: MatchState, attacker: Swimmer, victim: Swimmer): void {
     y: (attacker.y + victim.y) / 2,
     damage: b.damage,
   });
-  damage(state, victim, b.damage, attacker.id);
+  damage(state, victim, b.damage, attacker.id, 'hit');
 }
 
 function clash(state: MatchState, a: Swimmer, b: Swimmer): void {
@@ -119,10 +128,10 @@ export function resolveDashes(state: MatchState, dt: number): void {
 
   for (let i = 0; i < list.length; i++) {
     const a = list[i]!;
-    if (!a.alive) continue;
+    if (!active(a)) continue;
     for (let j = i + 1; j < list.length; j++) {
       const b = list[j]!;
-      if (!b.alive) continue;
+      if (!active(b)) continue;
       const aDash = isDashing(a);
       const bDash = isDashing(b);
       if (!aDash && !bDash) continue;
@@ -141,14 +150,18 @@ export function resolveDashes(state: MatchState, dt: number): void {
   }
 }
 
-/** Knocked into a wall hard enough: bonus damage, credited to the last hitter. */
+/** Knocked into a wall or block hard enough: bonus damage, credited to the last hitter. */
 export function checkWallSlam(state: MatchState, s: Swimmer, impactSpeed: number): void {
   const b = CONFIG.bump;
   if (s.knockTime <= 0 || s.wallSlammed || impactSpeed < b.wallSlamMinSpeed || !s.alive) return;
   s.wallSlammed = true;
-  const by = state.time - s.lastHitTime <= b.creditSeconds ? s.lastHitBy : -1;
-  state.events.push({ type: 'wallSlam', victim: s.id, by, x: s.x, y: s.y, damage: b.wallSlamBonus });
-  damage(state, s, b.wallSlamBonus, by);
+  state.events.push({ type: 'wallSlam', victim: s.id, by: creditFor(state, s), x: s.x, y: s.y, damage: b.wallSlamBonus });
+  damage(state, s, b.wallSlamBonus, -1, 'wallSlam');
+}
+
+/** Free and in play: not knocked out and not inside a white blood cell. */
+export function active(s: Swimmer): boolean {
+  return s.alive && s.heldBy < 0;
 }
 
 /** Push overlapping live swimmers apart so nobody stacks. Positional only. */
@@ -157,10 +170,10 @@ export function separate(state: MatchState): void {
   const min = CONFIG.swimmer.radius * 2;
   for (let i = 0; i < list.length; i++) {
     const a = list[i]!;
-    if (!a.alive) continue;
+    if (!active(a)) continue;
     for (let j = i + 1; j < list.length; j++) {
       const b = list[j]!;
-      if (!b.alive) continue;
+      if (!active(b)) continue;
       const dx = b.x - a.x;
       const dy = b.y - a.y;
       const d2 = dx * dx + dy * dy;

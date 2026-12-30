@@ -2,14 +2,19 @@ import { describe, expect, it } from 'vitest';
 import { resolveDashes } from './combat';
 import { CONFIG, SIM_DT } from './config';
 import { createSwimmer, step } from './match';
+import { createStraightTrack } from './track/query';
+import { createTide } from './world';
 import { createRng } from './rng';
 import { IDLE_INPUT, type MatchEvent, type MatchState, type PlayerInput, type Swimmer } from './types';
 
 const R = CONFIG.swimmer.radius;
-const WALL = CONFIG.track.width / 2 - R;
+const WALL = 320 - R;
 
 function arena(...swimmers: Swimmer[]): MatchState {
-  return { seed: 1, tick: 0, time: 0, rng: createRng(1), swimmers, events: [], bots: 'idle' };
+  return {
+    seed: 1, tick: 0, time: 0, rng: createRng(1), track: createStraightTrack(320), tide: createTide(),
+    cells: [], swimmers, events: [], bots: 'idle',
+  };
 }
 
 function at(id: number, x: number, y: number, overrides: Partial<Swimmer> = {}): Swimmer {
@@ -181,7 +186,7 @@ describe('bumping', () => {
     const state = arena(a, b);
     const events = runUntil(state, new Map([[0, toward(0, true)]]), 'knockout');
 
-    expect(events).toContainEqual({ type: 'knockout', victim: 1, by: 0 });
+    expect(events).toContainEqual({ type: 'knockout', victim: 1, by: 0, cause: 'hit' });
     expect(b.alive).toBe(false);
     expect(b.knockedOutBy).toBe(0);
     expect(b.health).toBe(0);

@@ -2,6 +2,13 @@ import Phaser from 'phaser';
 import { CONFIG, type Swimmer } from '@youexist/shared';
 import type { DashButton } from '../input/Controls';
 
+/** 0 = the start line, 1 = the egg. `leader` is -1 when the player leads. */
+export interface Progress {
+  player: number;
+  leader: number;
+  tide: number;
+}
+
 const FONT = 'system-ui, sans-serif';
 const FEED_LINES = 4;
 const FEED_SECONDS = 4;
@@ -15,6 +22,8 @@ export class Hud {
   private readonly feed: { text: Phaser.GameObjects.Text; age: number }[] = [];
   private readonly koTitle: Phaser.GameObjects.Text;
   private readonly koSub: Phaser.GameObjects.Text;
+  private readonly banner: Phaser.GameObjects.Text;
+  private bannerTween: Phaser.Tweens.Tween | undefined;
   private readonly showDashButton: boolean;
   private width = 0;
   private height = 0;
@@ -29,6 +38,22 @@ export class Hud {
     }
     this.koTitle = this.text(0, 0, 'KNOCKED OUT', 64).setOrigin(0.5).setVisible(false);
     this.koSub = this.text(0, 0, '', 26).setOrigin(0.5).setVisible(false).setAlign('center');
+    this.banner = this.text(0, 0, '', 46).setOrigin(0.5).setAlpha(0);
+  }
+
+  /** Big stage-name banner that fades in and out. */
+  showBanner(title: string, color: string): void {
+    this.bannerTween?.stop();
+    this.banner.setText(title).setColor(color).setAlpha(0).setScale(0.8);
+    this.bannerTween = this.scene.tweens.add({
+      targets: this.banner,
+      alpha: { from: 0, to: 1 },
+      scale: 1,
+      duration: 350,
+      hold: 1500,
+      yoyo: true,
+      ease: 'Cubic.Out',
+    });
   }
 
   layout(width: number, height: number, dashButton: (x: number, y: number, r: number) => void): void {
@@ -39,13 +64,14 @@ export class Hud {
     this.dashLabel.setPosition(bx, by);
     dashButton(bx, by, this.showDashButton ? DASH_BUTTON_RADIUS : 0);
     this.feed.forEach((f, i) => f.text.setPosition(width - 16, 16 + i * 28));
+    this.banner.setPosition(width / 2, height * 0.28);
     this.koTitle.setPosition(width / 2, height * 0.4);
     this.koSub.setPosition(width / 2, height * 0.4 + 80);
   }
 
   /** Everything this HUD draws, for camera assignment. */
   objects(): Phaser.GameObjects.GameObject[] {
-    return [this.gfx, this.dashLabel, this.koTitle, this.koSub, ...this.feed.map((f) => f.text)];
+    return [this.gfx, this.dashLabel, this.koTitle, this.koSub, this.banner, ...this.feed.map((f) => f.text)];
   }
 
   /** Add a line to the knockout feed (newest on top). */
@@ -68,9 +94,10 @@ export class Hud {
     this.scene.tweens.add({ targets: this.koSub, alpha: 1, delay: 500, duration: 300 });
   }
 
-  update(player: Swimmer, button: DashButton, dt: number): void {
+  update(player: Swimmer, button: DashButton, dt: number, progress: Progress): void {
     const g = this.gfx.clear();
     this.drawHealth(g, player);
+    this.drawProgress(g, progress);
     if (this.showDashButton && player.alive) this.drawDashButton(g, player, button);
     this.dashLabel.setVisible(this.showDashButton && player.alive);
 
@@ -84,6 +111,29 @@ export class Hud {
       g.fillStyle(0x000000, 0.45);
       g.fillRect(0, 0, this.width, this.height);
     }
+  }
+
+  /** Slim vertical bar down the right edge: top = the egg, bottom = the start. */
+  private drawProgress(g: Phaser.GameObjects.Graphics, p: Progress): void {
+    const x = this.width - 18;
+    const top = 120;
+    const bottom = this.height - 190;
+    const at = (f: number) => bottom - (bottom - top) * Math.min(1, Math.max(0, f));
+    g.fillStyle(0x000000, 0.4);
+    g.fillRoundedRect(x - 5, top - 8, 10, bottom - top + 16, 5);
+    // Everything below the tide is acid.
+    g.fillStyle(0x3dff7a, 0.55);
+    g.fillRoundedRect(x - 5, at(p.tide), 10, bottom - at(p.tide) + 8, 4);
+    g.fillStyle(0xffd36b, 1);
+    g.fillCircle(x, top - 14, 6); // the egg
+    if (p.leader >= 0) {
+      g.fillStyle(0xffffff, 0.9);
+      g.fillCircle(x, at(p.leader), 4);
+    }
+    g.fillStyle(0xffd166, 1);
+    g.fillCircle(x, at(p.player), 6);
+    g.lineStyle(2, 0x000000, 0.7);
+    g.strokeCircle(x, at(p.player), 6);
   }
 
   private drawHealth(g: Phaser.GameObjects.Graphics, s: Swimmer): void {

@@ -2,6 +2,17 @@ import { CONFIG } from './config';
 import { rotateTowards } from './math';
 import type { PlayerInput, Swimmer } from './types';
 
+/** What the water around a swimmer is doing this tick (see `sampleEnv`). */
+export interface SwimEnv {
+  /** Top-speed multiplier: mucus, channels, tide. */
+  speed: number;
+  /** Current push, px/s^2. */
+  fx: number;
+  fy: number;
+}
+
+export const CALM_WATER: Readonly<SwimEnv> = Object.freeze({ speed: 1, fx: 0, fy: 0 });
+
 /** Count down per-swimmer timers. */
 export function tickTimers(s: Swimmer, dt: number): void {
   s.dashTime = Math.max(0, s.dashTime - dt);
@@ -45,8 +56,8 @@ export function tryDash(s: Swimmer, input: PlayerInput): boolean {
   return true;
 }
 
-/** Steer and accelerate one swimmer from its input. Does not move it. */
-export function applySwim(s: Swimmer, input: PlayerInput, dt: number): void {
+/** Steer and accelerate one swimmer from its input and surroundings. Does not move it. */
+export function applySwim(s: Swimmer, input: PlayerInput, dt: number, env: Readonly<SwimEnv> = CALM_WATER): void {
   const { maxSpeed, response, turnRate, minThrottle } = CONFIG.swim;
   const dashing = isDashing(s);
   const knocked = s.knockTime > 0;
@@ -59,34 +70,14 @@ export function applySwim(s: Swimmer, input: PlayerInput, dt: number): void {
 
   // Ease velocity toward the target: quick to respond, but with a little glide.
   // While knocked, control is mostly gone so the knockback carries.
-  const targetSpeed = maxSpeed * throttle;
+  const targetSpeed = maxSpeed * throttle * env.speed;
   const k = 1 - Math.exp(-response * (knocked ? CONFIG.bump.knockControl : 1) * dt);
-  s.vx += (Math.cos(s.angle) * targetSpeed - s.vx) * k;
-  s.vy += (Math.sin(s.angle) * targetSpeed - s.vy) * k;
+  s.vx += (Math.cos(s.angle) * targetSpeed - s.vx) * k + env.fx * dt;
+  s.vy += (Math.sin(s.angle) * targetSpeed - s.vy) * k + env.fy * dt;
 }
 
-/**
- * Move by velocity, then keep inside the track walls.
- * Returns the speed of a wall impact this tick (0 if none).
- */
-export function integrate(s: Swimmer, dt: number): number {
+/** Move by velocity. Walls and obstacles are handled by `collideWorld`. */
+export function integrate(s: Swimmer, dt: number): void {
   s.x += s.vx * dt;
   s.y += s.vy * dt;
-
-  const limit = CONFIG.track.width / 2 - CONFIG.swimmer.radius;
-  let impact = 0;
-  if (s.x < -limit) {
-    s.x = -limit;
-    if (s.vx < 0) {
-      impact = -s.vx;
-      s.vx = -s.vx * CONFIG.track.wallBounce;
-    }
-  } else if (s.x > limit) {
-    s.x = limit;
-    if (s.vx > 0) {
-      impact = s.vx;
-      s.vx = -s.vx * CONFIG.track.wallBounce;
-    }
-  }
-  return impact;
 }

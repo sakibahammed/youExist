@@ -1,0 +1,277 @@
+import Phaser from 'phaser';
+import { CONFIG, type Cell, type Solid, type Track, type Zone } from '@youexist/shared';
+import type { Pose } from '../match/LocalMatch';
+import type { Mood } from './moods';
+
+const BIG = 4000;
+const TAU = Math.PI * 2;
+
+/** Draws the walls, obstacles, hazard zones, white blood cells, tide and scent trail. Culled to the camera. */
+export class TrackRenderer {
+  private readonly under: Phaser.GameObjects.Graphics;
+  private readonly over: Phaser.GameObjects.Graphics;
+  private readonly poly = Array.from({ length: 4 }, () => new Phaser.Math.Vector2());
+  private readonly wavePoints: Phaser.Math.Vector2[] = Array.from({ length: 28 }, () => new Phaser.Math.Vector2());
+
+  constructor(scene: Phaser.Scene, private readonly track: Track) {
+    // Zones and solids draw under swimmers, the tide and walls over them.
+    this.under = scene.add.graphics().setDepth(0);
+    this.over = scene.add.graphics().setDepth(5);
+  }
+
+  objects(): Phaser.GameObjects.GameObject[] {
+    return [this.under, this.over];
+  }
+
+  draw(camera: Phaser.Cameras.Scene2D.Camera, mood: Mood, seconds: number, tideY: number, cells: readonly Pose[], cellData: readonly Cell[]): void {
+    const view = camera.worldView;
+    const top = view.y - 80;
+    const bottom = view.bottom + 80;
+    const u = this.under.clear();
+    const o = this.over.clear();
+
+    this.drawZones(u, top, bottom, seconds);
+    this.drawSolids(u, top, bottom, seconds, mood);
+    this.drawScent(u, top, bottom, seconds);
+    this.drawCells(o, cells, cellData, top, bottom, seconds);
+    this.drawTide(o, camera, tideY, seconds);
+    this.drawWalls(o, view, mood, seconds);
+  }
+
+  private drawWalls(g: Phaser.GameObjects.Graphics, view: Phaser.Geom.Rectangle, mood: Mood, seconds: number): void {
+    const t = this.track;
+    const top = view.y - 40;
+    const bottom = view.bottom + 40;
+    const left = view.x - 40;
+    const right = view.right + 40;
+    const pulse = 0.5 + 0.5 * Math.sin(seconds * 0.9);
+
+    for (let i = 0; i < t.wallY.length - 1; i++) {
+      const y0 = t.wallY[i]!;
+      const y1 = t.wallY[i + 1]!;
+      if (y0 < top || y1 > bottom) continue; // wallY decreases: segment spans [y1, y0]
+      const h0 = t.wallHalf[i]!;
+      const h1 = t.wallHalf[i + 1]!;
+
+      g.fillStyle(mood.rock, 0.94);
+      for (const side of [-1, 1]) {
+        const p = this.poly;
+        p[0]!.x = side * h0; p[0]!.y = y0;
+        p[1]!.x = side * h1; p[1]!.y = y1;
+        p[2]!.x = side * BIG; p[2]!.y = y1;
+        p[3]!.x = side * BIG; p[3]!.y = y0;
+        if (side < 0 ? left < -Math.min(h0, h1) : right > Math.min(h0, h1)) g.fillPoints(p, true);
+      }
+      // Soft pulsing glow, then the crisp edge.
+      for (const side of [-1, 1]) {
+        g.lineStyle(16 + pulse * 6, mood.edge, 0.06 + pulse * 0.04);
+        g.lineBetween(side * h0, y0, side * h1, y1);
+        g.lineStyle(3, mood.edge, 0.65);
+        g.lineBetween(side * h0, y0, side * h1, y1);
+      }
+    }
+
+    // Start and top caps.
+    for (const y of [t.bottom, t.top]) {
+      if (y < top || y > bottom) continue;
+      const half = t.wallHalf[y === t.bottom ? 0 : t.wallHalf.length - 1]!;
+      g.fillStyle(mood.rock, 0.94);
+      g.fillRect(-half - 8, y === t.bottom ? y : y - BIG, half * 2 + 16, BIG);
+      g.lineStyle(3, mood.edge, 0.65);
+      g.lineBetween(-half, y, half, y);
+    }
+  }
+
+  private drawZones(g: Phaser.GameObjects.Graphics, top: number, bottom: number, seconds: number): void {
+    for (const z of this.track.zones) {
+      if (!visible(z, top, bottom)) continue;
+      switch (z.kind) {
+        case 'acid': {
+          const wob = Math.sin(seconds * 2 + z.x) * 3;
+          g.fillStyle(0x4dff7a, 0.07);
+          g.fillCircle(z.x, z.y, z.r + 26 + wob);
+          g.fillStyle(0x4dff7a, 0.18);
+          g.fillCircle(z.x, z.y, z.r + 8 + wob);
+          g.fillStyle(0x7dff9b, 0.38);
+          g.fillCircle(z.x, z.y, z.r - 4);
+          g.lineStyle(3, 0xc6ffd5, 0.7);
+          g.strokeCircle(z.x, z.y, z.r);
+          break;
+        }
+        case 'mucus':
+          g.fillStyle(0xe8b84a, 0.22);
+          g.fillRoundedRect(z.x - z.w / 2, z.y - z.h / 2, z.w, z.h, 28);
+          g.lineStyle(2, 0xffe08a, 0.45);
+          g.strokeRoundedRect(z.x - z.w / 2, z.y - z.h / 2, z.w, z.h, 28);
+          break;
+        case 'channel': {
+          g.fillStyle(0xfff3b0, 0.3);
+          g.fillRect(z.x - z.w / 2, z.y - z.h / 2, z.w, z.h);
+          // Streaks flowing up the channel.
+          g.lineStyle(3, 0xffffff, 0.55);
+          for (let i = 0; i < 6; i++) {
+            const f = ((seconds * 0.9 + i / 6) % 1);
+            const y = z.y + z.h / 2 - f * z.h;
+            g.lineBetween(z.x - z.w * 0.2 * (i % 2 ? 1 : -1), y, z.x - z.w * 0.2 * (i % 2 ? 1 : -1), y - 26);
+          }
+          break;
+        }
+        case 'current':
+          this.drawCurrent(g, z, seconds);
+          break;
+      }
+    }
+  }
+
+  private drawCurrent(g: Phaser.GameObjects.Graphics, z: Extract<Zone, { kind: 'current' }>, seconds: number): void {
+    g.fillStyle(0x6aa7ff, 0.05);
+    g.fillRect(z.x - z.w / 2, z.y - z.h / 2, z.w, z.h);
+    const mag = Math.hypot(z.fx, z.fy);
+    const dx = z.fx / mag;
+    const dy = z.fy / mag;
+    const speed = 0.35 + mag / 500;
+    const lanes = Math.max(2, Math.round((Math.abs(dy) > Math.abs(dx) ? z.w : z.h) / 70));
+    const run = Math.abs(dy) > Math.abs(dx) ? z.h : z.w;
+    g.lineStyle(3, 0xbcd6ff, 0.4);
+    for (let lane = 0; lane < lanes; lane++) {
+      for (let k = 0; k < 4; k++) {
+        const f = (seconds * speed + k / 4 + lane * 0.17) % 1;
+        const along = (f - 0.5) * run;
+        const across = ((lane + 0.5) / lanes - 0.5) * (Math.abs(dy) > Math.abs(dx) ? z.w : z.h);
+        const x = z.x + (Math.abs(dy) > Math.abs(dx) ? across : along * Math.sign(dx));
+        const y = z.y + (Math.abs(dy) > Math.abs(dx) ? along * Math.sign(dy) : across);
+        g.lineBetween(x, y, x + dx * 34, y + dy * 34);
+      }
+    }
+  }
+
+  private drawSolids(g: Phaser.GameObjects.Graphics, top: number, bottom: number, seconds: number, mood: Mood): void {
+    for (const s of this.track.solids) {
+      const reach = s.kind === 'block' ? s.h / 2 : s.r;
+      if (s.y + reach < top || s.y - reach > bottom) continue;
+      this.drawSolid(g, s, seconds, mood);
+    }
+  }
+
+  private drawSolid(g: Phaser.GameObjects.Graphics, s: Solid, seconds: number, mood: Mood): void {
+    if (s.kind === 'block') {
+      g.fillStyle(mood.rock, 0.96);
+      g.fillRoundedRect(s.x - s.w / 2, s.y - s.h / 2, s.w, s.h, Math.min(16, s.h / 2));
+      g.fillStyle(mood.edge, 0.16);
+      g.fillRoundedRect(s.x - s.w / 2, s.y - s.h / 2, s.w, s.h, Math.min(16, s.h / 2));
+      g.lineStyle(3, mood.edge, 0.6);
+      g.strokeRoundedRect(s.x - s.w / 2, s.y - s.h / 2, s.w, s.h, Math.min(16, s.h / 2));
+    } else if (s.kind === 'pillar') {
+      g.fillStyle(mood.edge, 0.1);
+      g.fillCircle(s.x, s.y, s.r + 14);
+      g.fillStyle(mood.rock, 0.96);
+      g.fillCircle(s.x, s.y, s.r);
+      g.fillStyle(mood.edge, 0.2);
+      g.fillCircle(s.x, s.y, s.r);
+      g.lineStyle(3, mood.edge, 0.6);
+      g.strokeCircle(s.x, s.y, s.r);
+    } else {
+      // Bounce pad: a squishy pink cell that pulses.
+      const pulse = 1 + Math.sin(seconds * 4 + s.x) * 0.06;
+      g.fillStyle(0xff6fb5, 0.14);
+      g.fillCircle(s.x, s.y, (s.r + 20) * pulse);
+      g.fillStyle(0xff6fb5, 0.75);
+      g.fillCircle(s.x, s.y, s.r * pulse);
+      g.fillStyle(0xffd0e6, 0.8);
+      g.fillCircle(s.x - s.r * 0.25, s.y - s.r * 0.3, s.r * 0.35);
+      g.lineStyle(3, 0xffd0e6, 0.9);
+      g.strokeCircle(s.x, s.y, s.r * pulse);
+    }
+  }
+
+  /** Gold specks drifting down the correct fork branch toward the player. */
+  private drawScent(g: Phaser.GameObjects.Graphics, top: number, bottom: number, seconds: number): void {
+    const { scent, top: forkTop, bottom: forkBottom } = this.track.fork;
+    if (forkBottom < top || forkTop - 500 > bottom) return;
+    const length = forkBottom - scent.y + 500;
+    for (let i = 0; i < 26; i++) {
+      const f = (seconds * 0.07 + i / 26) % 1;
+      const y = scent.y + f * length;
+      const x = scent.x * (1 - f * 0.3) + Math.sin(seconds * 1.3 + i * 2.1) * 36;
+      const a = Math.sin(f * Math.PI) * 0.55;
+      g.fillStyle(0xffd36b, a * 0.4);
+      g.fillCircle(x, y, 9);
+      g.fillStyle(0xfff0b0, a);
+      g.fillCircle(x, y, 3.2);
+    }
+  }
+
+  private drawCells(g: Phaser.GameObjects.Graphics, poses: readonly Pose[], cells: readonly Cell[], top: number, bottom: number, seconds: number): void {
+    const r = CONFIG.cell.radius;
+    for (const c of cells) {
+      const p = poses[c.id]!;
+      if (p.y + r < top || p.y - r > bottom) continue;
+      const swollen = c.holding >= 0;
+      const wob = 1 + Math.sin(seconds * 3 + c.id) * 0.04 + (swollen ? 0.1 : 0);
+      g.fillStyle(0xffe6f0, 0.1);
+      g.fillCircle(p.x, p.y, r * 1.9);
+      g.fillStyle(0xf6d6e4, 0.9);
+      g.fillCircle(p.x, p.y, r * wob);
+      g.lineStyle(3, 0xffffff, 0.8);
+      g.strokeCircle(p.x, p.y, r * wob);
+      // Nucleus: a three-lobed blob.
+      g.fillStyle(0xb06aff, 0.85);
+      for (let i = 0; i < 3; i++) {
+        const a = seconds * 0.6 + (i / 3) * TAU;
+        g.fillCircle(p.x + Math.cos(a) * r * 0.32, p.y + Math.sin(a) * r * 0.32, r * 0.3);
+      }
+      // Eyes glare toward the target; angry brows when hunting.
+      const hunting = c.target >= 0 || swollen;
+      for (const side of [-1, 1]) {
+        const ex = p.x + side * r * 0.36;
+        const ey = p.y - r * 0.5;
+        g.fillStyle(0xffffff, 1);
+        g.fillCircle(ex, ey, 6);
+        g.fillStyle(0x2a1030, 1);
+        g.fillCircle(ex, ey + 1, 3);
+        if (hunting) {
+          g.lineStyle(3, 0x2a1030, 1);
+          g.lineBetween(ex - 7, ey - 8 + (side < 0 ? 0 : 5), ex + 7, ey - 8 + (side < 0 ? 5 : 0));
+        }
+      }
+    }
+  }
+
+  private drawTide(g: Phaser.GameObjects.Graphics, camera: Phaser.Cameras.Scene2D.Camera, tideY: number, seconds: number): void {
+    const view = camera.worldView;
+    if (tideY > view.bottom + 60) return;
+    const left = view.x - 60;
+    const width = view.width + 120;
+    const bottom = view.bottom + 60;
+
+    // Wavy front, built from a sine across the view.
+    const n = this.wavePoints.length;
+    for (let i = 0; i < n; i++) {
+      const x = left + (i / (n - 1)) * width;
+      this.wavePoints[i]!.set(x, tideY + Math.sin(x * 0.02 + seconds * 2.2) * 8 + Math.sin(x * 0.045 - seconds * 1.4) * 4);
+    }
+    g.fillStyle(0x3dff7a, 0.3);
+    g.fillRect(left, tideY + 10, width, Math.max(0, bottom - tideY - 10));
+    g.fillStyle(0x3dff7a, 0.14);
+    g.fillRect(left, tideY - 60, width, 60);
+    g.lineStyle(10, 0xb6ffca, 0.22);
+    g.strokePoints(this.wavePoints, false);
+    g.lineStyle(4, 0xe4ffec, 0.9);
+    g.strokePoints(this.wavePoints, false);
+
+    // Bubbles rising from the acid.
+    for (let i = 0; i < 18; i++) {
+      const f = (seconds * 0.35 + i * 0.173) % 1;
+      const x = left + ((i * 0.618) % 1) * width + Math.sin(seconds + i) * 14;
+      const y = tideY + 30 + (1 - f) * Math.min(300, bottom - tideY);
+      if (y > bottom) continue;
+      g.lineStyle(2, 0xd8ffe2, 0.55 * f);
+      g.strokeCircle(x, y, 3 + (i % 4) * 2.5);
+    }
+  }
+}
+
+function visible(z: Zone, top: number, bottom: number): boolean {
+  const reach = z.kind === 'acid' ? z.r + 30 : z.h / 2;
+  return z.y + reach >= top && z.y - reach <= bottom;
+}

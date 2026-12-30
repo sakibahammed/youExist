@@ -3,7 +3,9 @@ import { CONFIG, SIM_DT } from './config';
 import { angleDelta } from './math';
 import { createSwimmer } from './match';
 import { applySwim, integrate } from './movement';
-import { IDLE_INPUT, type PlayerInput, type Swimmer } from './types';
+import { createStraightTrack } from './track/query';
+import { IDLE_INPUT, type MatchState, type PlayerInput, type Swimmer } from './types';
+import { collideWorld } from './world';
 
 function swimmer(overrides: Partial<Swimmer> = {}): Swimmer {
   return { ...createSwimmer(0, false, 0, 0), ...overrides };
@@ -81,13 +83,19 @@ describe('swimming', () => {
   });
 
   it('keeps swimmers inside the walls and bounces them softly', () => {
-    const limit = CONFIG.track.width / 2 - CONFIG.swimmer.radius;
+    const limit = 320 - CONFIG.swimmer.radius;
+    const state = { track: createStraightTrack(320), events: [], time: 0 } as unknown as MatchState;
     const s = swimmer({ x: limit - 1 });
-    run(s, input(0), 60); // swim hard into the right wall
+    for (let i = 0; i < 60; i++) {
+      applySwim(s, input(0), SIM_DT);
+      integrate(s, SIM_DT);
+      collideWorld(state, s);
+    }
     expect(s.x).toBeLessThanOrEqual(limit);
 
     const t = swimmer({ x: -limit + 1, vx: -200 });
     integrate(t, SIM_DT);
+    collideWorld(state, t);
     expect(t.x).toBe(-limit);
     expect(t.vx).toBeCloseTo(200 * CONFIG.track.wallBounce);
   });

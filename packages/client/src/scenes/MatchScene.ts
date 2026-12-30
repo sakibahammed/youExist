@@ -1,12 +1,13 @@
 import Phaser from 'phaser';
-import { CONFIG, clamp, type MatchEvent } from '@youexist/shared';
+import { clamp, halfWidthAt, sectionAt, type KnockoutCause, type MatchEvent } from '@youexist/shared';
 import { Controls, STICK_RADIUS } from '../input/Controls';
 import { LocalMatch, type MatchConnection, type Pose } from '../match/LocalMatch';
 import { Backdrop } from '../render/Backdrop';
 import { Effects } from '../render/Effects';
 import { Hud } from '../render/Hud';
 import { SwimmerRenderer } from '../render/SwimmerRenderer';
-import { drawTrack } from '../render/drawTrack';
+import { MOODS, moodAt, type Mood } from '../render/moods';
+import { TrackRenderer } from '../render/TrackRenderer';
 
 const CAMERA = {
   /** World magnification, so swimmers read clearly on a phone. Presentation only. */
@@ -43,7 +44,11 @@ export class MatchScene extends Phaser.Scene {
   private swimmerRenderer!: SwimmerRenderer;
   private effects!: Effects;
   private hud!: Hud;
-  private trackGfx!: Phaser.GameObjects.Graphics;
+  private trackRenderer!: TrackRenderer;
+  private readonly mood: Mood = { ...MOODS[0]! };
+  private cellPoses: Pose[] = [];
+  private stage = -1;
+  private tideAlarm = 0;
   private swimmerGfx!: Phaser.GameObjects.Graphics;
   private stickGfx!: Phaser.GameObjects.Graphics;
   private debugText!: Phaser.GameObjects.Text;
@@ -64,12 +69,15 @@ export class MatchScene extends Phaser.Scene {
     this.freeze = 0;
     this.match = new LocalMatch(Date.now() >>> 0);
     this.poses = this.match.state.swimmers.map((s) => ({ x: s.x, y: s.y, angle: s.angle }));
+    this.cellPoses = this.match.state.cells.map((c) => ({ x: c.x, y: c.y, angle: 0 }));
+    this.stage = -1;
+    this.tideAlarm = 0;
     this.controls = new Controls(this);
     this.swimmerRenderer = new SwimmerRenderer(this.match.state.swimmers.length);
 
     this.backdrop = new Backdrop(this);
-    this.trackGfx = this.add.graphics();
-    this.swimmerGfx = this.add.graphics();
+    this.trackRenderer = new TrackRenderer(this, this.match.state.track);
+    this.swimmerGfx = this.add.graphics().setDepth(2);
     this.effects = new Effects(this);
     this.stickGfx = this.add.graphics().setScrollFactor(0);
 
@@ -100,7 +108,7 @@ export class MatchScene extends Phaser.Scene {
     this.cameras.main.setZoom(CAMERA.zoom).ignore(ui);
     this.cameras
       .add(0, 0, this.scale.width, this.scale.height, false, 'ui')
-      .ignore([...this.backdrop.objects(), this.trackGfx, this.swimmerGfx, ...this.effects.objects()]);
+      .ignore([...this.backdrop.objects(), ...this.trackRenderer.objects(), this.swimmerGfx, ...this.effects.objects()]);
     const player = this.playerPose();
     this.camX = this.cameraTargetX(player.x);
     this.camY = player.y - this.viewHeight() * CAMERA.aheadFraction;
@@ -129,13 +137,15 @@ export class MatchScene extends Phaser.Scene {
       this.freeze -= dt;
     } else {
       for (const s of this.match.state.swimmers) this.match.pose(s.id, alpha, this.poses[s.id]!);
+      for (const c of this.match.state.cells) this.match.cellPose(c.id, alpha, this.cellPoses[c.id]!);
     }
 
     this.updateCamera(dt);
+    this.updateMood();
     this.backdrop.update(camera);
 
-    this.trackGfx.clear();
-    drawTrack(this.trackGfx, camera);
+    const tideY = this.match.tideY(alpha);
+    this.trackRenderer.draw(camera, this.mood, this.time.now / 1000, tideY, this.cellPoses, this.match.state.cells);
     this.swimmerGfx.clear();
     this.swimmerRenderer.draw(this.swimmerGfx, this.match.state.swimmers, this.poses, this.match.playerId, dt);
     this.effects.update(dt);
@@ -198,12 +208,33 @@ export class MatchScene extends Phaser.Scene {
         if (mine) fx.float(e.x - Math.sign(e.x) * 60, e.y - 30, 'WALL SLAM!', '#ff9f43', 30);
         break;
       }
+      case 'bounce': {
+        sq.impulse(e.id, -0.45);
+        fx.burst(e.x, e.y, { count: 10, color: 0xff6fb5, speed: 220, size: 3.5 });
+        if (e.id === me) {
+          this.shake({ ms: 90, intensity: 0.006 });
+          fx.float(e.x, e.y - 30, 'BOING!', '#ff9fd0', 30);
+        }
+        break;
+      }
+      case 'swallow': {
+        fx.burst(e.x, e.y, { count: 14, color: 0xffd0e6, speed: 200, size: 4 });
+        if (e.victim === me) {
+          this.shake({ ms: 200, intensity: 0.014 });
+          fx.float(e.x, e.y - 50, 'GULP!', '#ffd0e6', 34);
+        }
+        break;
+      }
+      case 'spit': {
+        const v = swimmers[e.victim]!;
+        sq.impulse(e.victim, 0.4);
+        fx.burst(v.x, v.y, { count: 12, color: 0xffd0e6, speed: 260, size: 3 });
+        break;
+      }
       case 'knockout': {
         const v = swimmers[e.victim]!;
         fx.burst(v.x, v.y, { count: 28, color: e.victim === me ? 0xffd166 : 0xdfe6ff, speed: 300, size: 4, life: 0.7 });
-        this.hud.report(
-          e.by >= 0 ? `${this.name(e.by)} bonked ${this.name(e.victim, true)}` : `${this.name(e.victim)} fizzled out`,
-        );
+        this.hud.report(this.koLine(e.cause, e.by, e.victim));
         if (e.by === me) {
           fx.float(v.x, v.y - 40, 'BONKED!', '#ffd166', 38);
           this.freeze = Math.max(this.freeze, JUICE.pauseKnockout);
@@ -211,6 +242,28 @@ export class MatchScene extends Phaser.Scene {
         if (e.victim === me) this.onPlayerKnockedOut(e.by);
         break;
       }
+    }
+  }
+
+  /** One feed line: who did what to whom. */
+  private koLine(cause: KnockoutCause, by: number, victim: number): string {
+    const v = this.name(victim);
+    const a = by >= 0 ? this.name(by) : '';
+    if (by >= 0) {
+      switch (cause) {
+        case 'acid': return `${a} pushed ${v} into acid`;
+        case 'tide': return `${a} shoved ${v} into the tide`;
+        case 'cell': return `${a} fed ${v} to a white cell`;
+        case 'wallSlam': return `${a} slammed ${v} into a wall`;
+        default: return `${a} bonked ${v}`;
+      }
+    }
+    switch (cause) {
+      case 'acid': return `${v} melted in acid`;
+      case 'tide': return `${v} was swept away`;
+      case 'cell': return `${v} got eaten`;
+      case 'wallSlam': return `${v} hit the wall too hard`;
+      default: return `${v} fizzled out`;
     }
   }
 
@@ -245,7 +298,7 @@ export class MatchScene extends Phaser.Scene {
   private updateCamera(dt: number): void {
     const pose = this.playerPose();
     const p = this.player();
-    const targetX = this.cameraTargetX(pose.x + p.vx * CAMERA.leadSeconds);
+    const targetX = this.cameraTargetX(pose.x + p.vx * CAMERA.leadSeconds, pose.y);
     const targetY = pose.y + p.vy * CAMERA.leadSeconds - this.viewHeight() * CAMERA.aheadFraction;
     const k = 1 - Math.exp(-CAMERA.response * dt);
     this.camX += (targetX - this.camX) * k;
@@ -254,8 +307,8 @@ export class MatchScene extends Phaser.Scene {
   }
 
   /** Follow sideways only as far as needed to keep the walls in view. */
-  private cameraTargetX(x: number): number {
-    const half = CONFIG.track.width / 2 + CAMERA.wallMargin;
+  private cameraTargetX(x: number, y = this.playerPose().y): number {
+    const half = halfWidthAt(this.match.state.track, y) + CAMERA.wallMargin;
     const maxOffset = Math.max(0, half - this.scale.width / CAMERA.zoom / 2);
     return clamp(x, -maxOffset, maxOffset);
   }
@@ -263,6 +316,37 @@ export class MatchScene extends Phaser.Scene {
   /** Visible world height. */
   private viewHeight(): number {
     return this.scale.height / CAMERA.zoom;
+  }
+
+  /** Colour mood follows the player's stage; announce each new stage once. */
+  private updateMood(): void {
+    const track = this.match.state.track;
+    const y = this.playerPose().y;
+    moodAt(track, y, this.mood);
+    this.cameras.main.setBackgroundColor(this.mood.bg);
+    this.backdrop.tint(this.mood.motes);
+
+    const section = sectionAt(track, y);
+    if (section.stage !== this.stage) {
+      const first = this.stage < 0;
+      this.stage = section.stage;
+      if (!first || section.stage > 0) this.hud.showBanner(section.name.toUpperCase(), hex(MOODS[section.stage]!.edge));
+      else this.hud.showBanner(section.name.toUpperCase(), hex(MOODS[0]!.edge));
+    }
+  }
+
+  private progress() {
+    const t = this.match.state.track;
+    const span = t.bottom - t.top;
+    const f = (y: number) => (t.bottom - y) / span;
+    let leader = -1;
+    let best = Infinity;
+    for (const s of this.match.state.swimmers) if (s.alive && s.y < best) { best = s.y; leader = s.id; }
+    return {
+      player: f(this.playerPose().y),
+      leader: leader === this.match.playerId ? -1 : f(best),
+      tide: f(this.match.state.tide.y),
+    };
   }
 
   private drawOverlay(dt: number): void {
@@ -283,11 +367,30 @@ export class MatchScene extends Phaser.Scene {
     }
 
     const p = this.player();
-    this.hud.update(p, this.controls.dashButton, dt);
+    this.hud.update(p, this.controls.dashButton, dt, this.progress());
+    this.drawTideAlarm(g, p.y, dt);
     const alive = this.match.state.swimmers.filter((s) => s.alive).length;
     this.debugText.setText(
       `${alive} alive · speed ${Math.round(Math.hypot(p.vx, p.vy))} · ${Math.round(this.game.loop.actualFps)} fps · seed ${this.match.state.seed}`,
     );
+  }
+
+  /** Red-green edge glow that grows as the acid closes in. */
+  private drawTideAlarm(g: Phaser.GameObjects.Graphics, playerY: number, dt: number): void {
+    const gap = this.match.state.tide.y - playerY; // px between the tide front and you
+    const want = p01((700 - gap) / 700);
+    this.tideAlarm += (want - this.tideAlarm) * (1 - Math.exp(-5 * dt));
+    if (this.tideAlarm < 0.02) return;
+    const w = this.scale.width;
+    const h = this.scale.height;
+    const pulse = 0.75 + 0.25 * Math.sin(this.time.now / (260 - 160 * this.tideAlarm));
+    const a = this.tideAlarm * 0.35 * pulse;
+    const edge = 70 * this.tideAlarm + 20;
+    g.fillStyle(0x3dff7a, a);
+    g.fillRect(0, h - edge * 2.4, w, edge * 2.4);
+    g.fillStyle(0xff3b4a, a * 0.5);
+    g.fillRect(0, 0, edge * 0.5, h);
+    g.fillRect(w - edge * 0.5, 0, edge * 0.5, h);
   }
 
   private layout(gameSize: Phaser.Structs.Size): void {
@@ -298,3 +401,6 @@ export class MatchScene extends Phaser.Scene {
     this.debugText.y = gameSize.height - 12;
   }
 }
+
+const hex = (n: number): string => `#${n.toString(16).padStart(6, '0')}`;
+const p01 = (n: number): number => clamp(n, 0, 1);

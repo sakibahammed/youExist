@@ -1,4 +1,5 @@
 import type { Rng } from './rng';
+import type { Track } from './track/types';
 
 /** The only thing a client ever sends. */
 export interface PlayerInput {
@@ -41,7 +42,36 @@ export interface Swimmer {
   lastHitBy: number;
   lastHitTime: number;
   knockedOutBy: number;
+  /** White blood cell currently holding this swimmer (-1 = free). */
+  heldBy: number;
 }
+
+/** A white blood cell: chases the nearest swimmer, swallows, spits out. */
+export interface Cell {
+  id: number;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  homeX: number;
+  homeY: number;
+  /** Swimmer id being held, or -1. */
+  holding: number;
+  holdTime: number;
+  /** Swimmer it just spat out and ignores for a moment. */
+  ignoreId: number;
+  ignoreTime: number;
+  /** Swimmer it is chasing (-1 = none), for the eyes. */
+  target: number;
+}
+
+export interface Tide {
+  /** World y of the acid front; everything below it (larger y) is in the tide. */
+  y: number;
+  speed: number;
+}
+
+export type KnockoutCause = 'hit' | 'wallSlam' | 'acid' | 'tide' | 'cell';
 
 /** Things that happened during a tick, for effects, sounds and the KO feed. */
 export type MatchEvent =
@@ -50,7 +80,10 @@ export type MatchEvent =
   | { type: 'clash'; a: number; b: number; x: number; y: number }
   | { type: 'dodge'; id: number; from: number }
   | { type: 'wallSlam'; victim: number; by: number; x: number; y: number; damage: number }
-  | { type: 'knockout'; victim: number; by: number };
+  | { type: 'bounce'; id: number; x: number; y: number }
+  | { type: 'swallow'; cell: number; victim: number; x: number; y: number }
+  | { type: 'spit'; cell: number; victim: number }
+  | { type: 'knockout'; victim: number; by: number; cause: KnockoutCause };
 
 export interface MatchState {
   seed: number;
@@ -58,6 +91,9 @@ export interface MatchState {
   /** Seconds since the match started. */
   time: number;
   rng: Rng;
+  track: Track;
+  tide: Tide;
+  cells: Cell[];
   swimmers: Swimmer[];
   /** Events from the most recent tick only. */
   events: MatchEvent[];

@@ -1,9 +1,13 @@
-import { checkWallSlam, resolveDashes, separate } from './combat';
+import { createCells, updateCells } from './cells';
+import { resolveDashes, separate } from './combat';
 import { CONFIG } from './config';
-import { applySwim, integrate, tickTimers, tryDash } from './movement';
+import { CALM_WATER, applySwim, integrate, tickTimers, tryDash } from './movement';
 import { createRng, nextRange } from './rng';
 import { sparringBotInput } from './sparringBots';
+import { generateTrack } from './track/generate';
+import type { Track } from './track/types';
 import { IDLE_INPUT, type InputMap, type MatchState, type PlayerInput, type Swimmer } from './types';
+import { applyEnvDamage, collideWorld, createEnvSample, createTide, sampleEnv, updateTide } from './world';
 
 /** Start-line layout until the real track arrives in milestone 1.4. */
 const START = {
@@ -17,6 +21,8 @@ export interface MatchOptions {
   humanIds?: readonly number[];
   /** 'idle' bots never act (handy for tests). */
   bots?: 'sparring' | 'idle';
+  /** Use this track instead of generating one from the seed (tests). */
+  track?: Track;
 }
 
 export function createSwimmer(id: number, isBot: boolean, x: number, y: number): Swimmer {
@@ -40,6 +46,7 @@ export function createSwimmer(id: number, isBot: boolean, x: number, y: number):
     lastHitBy: -1,
     lastHitTime: -Infinity,
     knockedOutBy: -1,
+    heldBy: -1,
   };
 }
 
@@ -63,8 +70,23 @@ export function createMatch(seed: number, options: MatchOptions = {}): MatchStat
     );
   }
 
-  return { seed, tick: 0, time: 0, rng, swimmers, events: [], bots: options.bots ?? 'sparring' };
+  const track = options.track ?? generateTrack(seed);
+  return {
+    seed,
+    tick: 0,
+    time: 0,
+    rng,
+    track,
+    tide: createTide(),
+    cells: createCells(track),
+    swimmers,
+    events: [],
+    bots: options.bots ?? 'sparring',
+  };
 }
+
+/** Reused every tick to avoid allocating. */
+const env = createEnvSample();
 
 /**
  * Advance the match by one fixed tick. Mutates `state` in place to avoid
@@ -77,19 +99,29 @@ export function step(state: MatchState, inputs: InputMap, dt: number): void {
 
   for (const s of state.swimmers) {
     tickTimers(s, dt);
-    const input = s.alive ? inputFor(state, s, inputs, dt) : IDLE_INPUT;
+    if (s.heldBy >= 0) continue; // inside a white blood cell: the cell moves it
+    if (!s.alive) {
+      applySwim(s, IDLE_INPUT, dt, CALM_WATER); // knocked out: drift to a stop
+      continue;
+    }
+    const input = inputFor(state, s, inputs, dt);
+    sampleEnv(state, s, env);
     if (tryDash(s, input)) state.events.push({ type: 'dash', id: s.id });
-    applySwim(s, input, dt);
+    applySwim(s, input, dt, env);
+    applyEnvDamage(state, s, env, dt);
   }
 
   // Contacts are checked along this tick's paths, before anyone moves.
   resolveDashes(state, dt);
 
   for (const s of state.swimmers) {
-    const impact = integrate(s, dt);
-    if (impact > 0) checkWallSlam(state, s, impact);
+    if (s.heldBy >= 0) continue;
+    integrate(s, dt);
+    collideWorld(state, s);
   }
   separate(state);
+  updateCells(state, dt);
+  updateTide(state.tide, state.track, state.time, dt);
 
   state.tick += 1;
   state.time = state.tick * dt;
