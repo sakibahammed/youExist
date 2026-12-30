@@ -1,6 +1,7 @@
 import { CONFIG } from './config';
+import { applySwim, integrate } from './movement';
 import { createRng, nextRange } from './rng';
-import type { InputMap, MatchState, Swimmer } from './types';
+import { IDLE_INPUT, type InputMap, type MatchState, type Swimmer } from './types';
 
 /** Start-line layout until the real track arrives in milestone 1.4. */
 const START = {
@@ -37,11 +38,12 @@ export function createMatch(seed: number, humanIds: readonly number[] = [0]): Ma
  * Advance the match by one fixed tick. Mutates `state` in place to avoid
  * per-tick allocations; callers that need the previous frame (render
  * interpolation, reconciliation) copy what they need before stepping.
+ * Inputs must already be sanitised (see `sanitizeInput`).
  */
-export function step(state: MatchState, _inputs: InputMap, dt: number): void {
+export function step(state: MatchState, inputs: InputMap, dt: number): void {
   for (const s of state.swimmers) {
-    s.x += s.vx * dt;
-    s.y += s.vy * dt;
+    applySwim(s, inputs.get(s.id) ?? IDLE_INPUT, dt);
+    integrate(s, dt);
   }
   state.tick += 1;
   state.time = state.tick * dt;

@@ -19,6 +19,11 @@ const game = new Phaser.Game({
   scene: [MatchScene],
 });
 
+if (import.meta.env.DEV) {
+  // Dev-only handle for debugging and automated browser checks.
+  (window as unknown as { __game: Phaser.Game }).__game = game;
+}
+
 if (import.meta.hot) {
   import.meta.hot.dispose(() => game.destroy(true));
 }
