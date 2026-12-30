@@ -93,12 +93,13 @@ export class Hud {
   ): void {
     this.width = width;
     this.height = height;
-    const bx = width - DASH_BUTTON_RADIUS - 36;
-    const by = height - DASH_BUTTON_RADIUS - 90;
+    // Touch: sit the buttons where the right thumb naturally rests, clear of the screen edge and home bar.
+    const bx = width - DASH_BUTTON_RADIUS - 44;
+    const by = height - DASH_BUTTON_RADIUS - 150;
     this.dashLabel.setPosition(bx, by);
     place.dash(bx, by, this.showDashButton ? DASH_BUTTON_RADIUS : 0);
     // The item slot is a button on touch, and a plain indicator (keys E / right click) on desktop.
-    this.slot = this.showDashButton ? { x: bx - 150, y: by + 40, r: 54 } : { x: 56, y: height - 120, r: 34 };
+    this.slot = this.showDashButton ? { x: bx - 130, y: by - 110, r: 58 } : { x: 56, y: height - 120, r: 34 };
     place.item(this.slot.x, this.slot.y, this.showDashButton ? this.slot.r : 0);
     // Centred under the touch button; left-aligned with the screen edge on desktop so it never clips.
     this.slotLabel
