@@ -180,11 +180,13 @@ describe('bots racing', () => {
     place(sensible, false);
     state.tide.y = 1e6;
     let deepest = Infinity;
+    let sensibleInDeadEnd = false;
     for (let i = 0; i < 30 * 50; i++) {
       step(state, new Map(), SIM_DT);
       if (Math.sign(misled.x) === -t.fork.correct) deepest = Math.min(deepest, misled.y);
+      if (sensible.y < t.fork.top + 340 && sensible.y > t.fork.top - 100 && Math.sign(sensible.x) === -t.fork.correct) sensibleInDeadEnd = true;
     }
-    expect(Math.sign(sensible.x)).not.toBe(-t.fork.correct);
+    expect(sensibleInDeadEnd).toBe(false);
     expect(deepest).toBeLessThan(t.fork.top + 400); // the misled bot reached the dead end
     expect(state.brains[misled.id]!.misled).toBe(false); // ...and learned
     expect(sectionAt(t, misled.y).stage).toBeGreaterThanOrEqual(3);

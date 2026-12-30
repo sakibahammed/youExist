@@ -211,6 +211,30 @@ export const CONFIG = {
   },
   egg: {
     hitsToWin: 5,
+    radius: 42,
+    /** Dash contact reach, in swimmer radii beyond the egg's own radius. */
+    reach: 1.15,
+    /** Speed a swimmer bounces off the egg after a hit. */
+    bounceSpeed: 260,
+    bounceSeconds: 0.18,
+    /** Being bumped within this distance of the egg's edge costs a hit. */
+    guardRadius: 70,
+    /** The egg shoves everyone nearby every few seconds. */
+    pulseSeconds: 6,
+    pulseRadius: 280,
+    pulseSpeed: 520,
+    pulseKnockSeconds: 0.35,
+    /** Inside the arena, dashes recharge quickly: fast, chaotic, loud. */
+    arenaDashCooldown: 1.5,
+    /** The big ripple when the egg seals. */
+    winRippleRadius: 700,
+    winRippleSpeed: 700,
+  },
+  secondWind: {
+    health: 50,
+    invulnSeconds: 1.5,
+    /** Only knocked out in these stages (0 and 1) or earlier. */
+    maxStage: 1,
   },
 } as const;
 

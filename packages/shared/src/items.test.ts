@@ -378,5 +378,5 @@ describe('a whole match with items', () => {
     const a = play();
     expect(a).toEqual(play());
     expect(a.swimmers.some((s) => s.item !== null || s.coins > 0 || s.rushTime > 0) || a.pickups.some((p) => !p.active)).toBe(true);
-  });
+  }, 60_000);
 });

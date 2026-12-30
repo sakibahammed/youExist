@@ -32,10 +32,19 @@ export function inRect(r: Rect, x: number, y: number): boolean {
   return Math.abs(x - r.x) <= r.w / 2 && Math.abs(y - r.y) <= r.h / 2;
 }
 
-/** The section containing y (the arena if above everything). */
+/** The section containing y. Positions outside every section map to the nearest one. */
 export function sectionAt(track: Track, y: number): Section {
-  for (const s of track.sections) if (y <= s.bottom && y >= s.top) return s;
-  return y > track.bottom ? track.sections[0]! : track.sections[track.sections.length - 1]!;
+  let best = track.sections[0]!;
+  let bestGap = Infinity;
+  for (const s of track.sections) {
+    if (y <= s.bottom && y >= s.top) return s;
+    const gap = y > s.bottom ? y - s.bottom : s.top - y;
+    if (gap < bestGap) {
+      bestGap = gap;
+      best = s;
+    }
+  }
+  return best;
 }
 
 export interface SolidContact {

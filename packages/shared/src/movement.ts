@@ -37,7 +37,7 @@ export function dashAge(s: Swimmer): number {
  * Start a dash if one is requested (or buffered) and allowed.
  * Returns true when a dash starts this tick.
  */
-export function tryDash(s: Swimmer, input: PlayerInput): boolean {
+export function tryDash(s: Swimmer, input: PlayerInput, inArena = false): boolean {
   if (input.dash) s.dashBuffer = CONFIG.dash.bufferSeconds;
   if (s.dashBuffer <= 0 || s.dashCooldown > 0 || s.knockTime > 0 || !s.alive) return false;
 
@@ -45,7 +45,7 @@ export function tryDash(s: Swimmer, input: PlayerInput): boolean {
   // Aim instantly where the player points; dashing should never feel sluggish.
   if (input.throttle >= CONFIG.swim.minThrottle) s.angle = input.angle;
   s.dashTime = durationSeconds;
-  s.dashCooldown = cooldownSeconds;
+  s.dashCooldown = inArena ? CONFIG.egg.arenaDashCooldown : cooldownSeconds;
   s.dashBuffer = 0;
   s.dodgeAwarded = false;
 

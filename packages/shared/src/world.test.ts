@@ -295,3 +295,22 @@ describe('track connectivity', () => {
     }
   });
 });
+
+describe('stage lookup covers the whole track', () => {
+  it('maps every y to the right stage, with no gaps between stages and the arena only at the arena', () => {
+    for (const seed of [1, 2, 3, 9]) {
+      const t = generateTrack(seed);
+      // Sections touch end to end.
+      for (let i = 1; i < t.sections.length; i++) expect(t.sections[i]!.bottom, `seed ${seed} gap before section ${i}`).toBe(t.sections[i - 1]!.top);
+      // Walking up the track, the stage never goes backwards and only reaches the arena at its entrance.
+      let last = 0;
+      for (let y = t.bottom - 1; y > t.top; y -= 25) {
+        const stage = sectionAt(t, y).stage;
+        expect(stage, `seed ${seed} y=${Math.round(y)}`).toBeGreaterThanOrEqual(last);
+        if (stage === 4) expect(y).toBeLessThanOrEqual(t.tideStopY);
+        last = stage;
+      }
+      expect(last).toBe(4);
+    }
+  });
+});

@@ -1,4 +1,5 @@
 import { createCells, updateCells } from './cells';
+import { checkTimeLimit, createEgg, inArena, resolveEgg, updateEgg } from './egg';
 import { resolveDashes, separate } from './combat';
 import { createPickups, updateBlobs, updateDecoys, updateLeader, updatePickups, useItem } from './items';
 import { CONFIG } from './config';
@@ -26,6 +27,8 @@ export interface MatchOptions {
   bots?: 'ai' | 'idle';
   /** Bot skill 0..1 (gentle for new players). */
   skill?: number;
+  /** Players get one free respawn early on. Default on. */
+  secondWind?: boolean;
   /** Use this track instead of generating one from the seed (tests). */
   track?: Track;
 }
@@ -61,6 +64,9 @@ export function createSwimmer(id: number, isBot: boolean, x: number, y: number):
     draft: 0,
     draftOf: -1,
     draftSeconds: 0,
+    eggHits: 0,
+    secondWindUsed: false,
+    diedAt: -1,
   };
 }
 
@@ -97,6 +103,12 @@ export function createMatch(seed: number, options: MatchOptions = {}): MatchStat
     blobs: [],
     decoys: [],
     leader: -1,
+    egg: createEgg(track),
+    phase: 'racing',
+    winner: -1,
+    endReason: null,
+    finishedAt: -1,
+    secondWind: options.secondWind ?? true,
     swimmers,
     events: [],
     brains: createBrains(seed, swimmers, options.skill ?? CONFIG.bots.defaultSkill),
@@ -115,6 +127,10 @@ const env = createEnvSample();
  */
 export function step(state: MatchState, inputs: InputMap, dt: number): void {
   state.events.length = 0;
+  if (state.phase === 'finished') {
+    settle(state, dt);
+    return;
+  }
   updateSlipstream(state, dt);
 
   for (const s of state.swimmers) {
@@ -129,7 +145,7 @@ export function step(state: MatchState, inputs: InputMap, dt: number): void {
     if (s.draft > 0) env.speed *= 1 + CONFIG.slipstream.boost * s.draft;
     if (s.rushTime > 0) env.speed *= CONFIG.items.sugar.boost;
     if (s.slowTime > 0) env.speed *= CONFIG.items.blob.slow;
-    if (tryDash(s, input)) state.events.push({ type: 'dash', id: s.id });
+    if (tryDash(s, input, inArena(state, s))) state.events.push({ type: 'dash', id: s.id });
     if (input.useItem) useItem(state, s);
     applySwim(s, input, dt, env);
     applyEnvDamage(state, s, env, dt);
@@ -137,6 +153,7 @@ export function step(state: MatchState, inputs: InputMap, dt: number): void {
 
   // Contacts are checked along this tick's paths, before anyone moves.
   resolveDashes(state, dt);
+  resolveEgg(state, dt);
 
   for (const s of state.swimmers) {
     if (s.heldBy >= 0) continue;
@@ -150,7 +167,25 @@ export function step(state: MatchState, inputs: InputMap, dt: number): void {
   updateDecoys(state, dt);
   updateLeader(state);
   updateTide(state.tide, state.track, state.time, dt);
+  updateEgg(state, dt);
 
+  state.tick += 1;
+  state.time = state.tick * dt;
+  checkTimeLimit(state);
+}
+
+/** After the match ends: everything just drifts (so the finish ripple plays out), nothing counts. */
+function settle(state: MatchState, dt: number): void {
+  for (const s of state.swimmers) {
+    tickTimers(s, dt);
+    if (s.heldBy >= 0) {
+      s.heldBy = -1;
+    }
+    applySwim(s, IDLE_INPUT, dt, CALM_WATER);
+    integrate(s, dt);
+    collideWorld(state, s);
+  }
+  separate(state);
   state.tick += 1;
   state.time = state.tick * dt;
 }

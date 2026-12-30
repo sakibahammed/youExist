@@ -60,6 +60,20 @@ export interface Swimmer {
   draftOf: number;
   /** Total seconds spent drafting, for life story tags. */
   draftSeconds: number;
+  /** Dash-hits on the egg (the fifth wins). */
+  eggHits: number;
+  /** Second Wind has been used this match. */
+  secondWindUsed: boolean;
+  /** When this swimmer was knocked out (-1 while alive). */
+  diedAt: number;
+}
+
+export interface Egg {
+  x: number;
+  y: number;
+  r: number;
+  /** Seconds until the next shove. */
+  pulseTimer: number;
 }
 
 export type Persona = 'bully' | 'drafter' | 'speedrunner' | 'coward' | 'chaos';
@@ -171,6 +185,11 @@ export type MatchEvent =
   | { type: 'decoyPop'; x: number; y: number }
   | { type: 'shieldBreak'; id: number; by: number; x: number; y: number; reason: 'bump' | 'hazard' | 'shockwave' | 'blob' | 'cell' }
   | { type: 'crown'; id: number }
+  | { type: 'eggHit'; id: number; x: number; y: number; hits: number }
+  | { type: 'eggLoss'; id: number; hits: number }
+  | { type: 'eggPulse'; x: number; y: number; radius: number }
+  | { type: 'win'; id: number; reason: 'egg' | 'time' }
+  | { type: 'secondWind'; id: number; x: number; y: number }
   | { type: 'bounty'; id: number; victim: number; coins: number }
   | { type: 'swallow'; cell: number; victim: number; x: number; y: number }
   | { type: 'spit'; cell: number; victim: number }
@@ -190,6 +209,14 @@ export interface MatchState {
   decoys: Decoy[];
   /** Swimmer wearing the crown (-1 = nobody yet). */
   leader: number;
+  egg: Egg;
+  /** 'finished' once someone breaks the egg or the clock runs out. */
+  phase: 'racing' | 'finished';
+  winner: number;
+  endReason: 'egg' | 'time' | null;
+  finishedAt: number;
+  /** Players get one free respawn early on (off in unit tests). */
+  secondWind: boolean;
   swimmers: Swimmer[];
   /** Events from the most recent tick only. */
   events: MatchEvent[];

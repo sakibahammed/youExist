@@ -84,7 +84,7 @@ describe('swimming', () => {
 
   it('keeps swimmers inside the walls and bounces them softly', () => {
     const limit = 320 - CONFIG.swimmer.radius;
-    const state = { track: createStraightTrack(320), events: [], time: 0 } as unknown as MatchState;
+    const state = { track: createStraightTrack(320), events: [], time: 0, egg: { x: 0, y: -1e6, r: 0, pulseTimer: 6 } } as unknown as MatchState;
     const s = swimmer({ x: limit - 1 });
     for (let i = 0; i < 60; i++) {
       applySwim(s, input(0), SIM_DT);

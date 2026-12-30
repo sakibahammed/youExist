@@ -15,6 +15,11 @@ import {
   type MatchState,
   type PlayerInput,
   getNavFields,
+  ReplayReader,
+  createReplayLog,
+  quantizeInput,
+  recordInput,
+  type ReplayLog,
 } from '@youexist/shared';
 
 /** What the controls produce each frame; the connection adds `seq`. */
@@ -67,8 +72,17 @@ export class LocalMatch implements MatchConnection {
   private seq = 0;
   private events: MatchEvent[] = [];
 
-  constructor(seed: number, bots: MatchOptions['bots'] = 'ai', skill?: number) {
-    this.state = createMatch(seed, { humanIds: [this.playerId], bots, ...(skill === undefined ? {} : { skill }) });
+  /** Everything needed to replay this match exactly: the seed and the player's inputs. */
+  readonly log: ReplayLog;
+  private readonly reader: ReplayReader | null;
+
+  /** Pass `replay` to watch a recorded match instead of playing one. */
+  constructor(seed: number, bots: MatchOptions['bots'] = 'ai', skill?: number, replay?: ReplayLog) {
+    const useSeed = replay ? replay.seed : seed;
+    const useSkill = replay ? replay.skill : skill;
+    this.reader = replay ? new ReplayReader(replay) : null;
+    this.log = replay ?? createReplayLog(seed, useSkill ?? CONFIG.bots.defaultSkill, this.playerId);
+    this.state = createMatch(useSeed, { humanIds: [this.playerId], bots, ...(useSkill === undefined ? {} : { skill: useSkill }) });
     // Build the bots' navigation maps now, not in the middle of the first frame.
     const fields = getNavFields(this.state.track);
     if (this.state.brains.some((b) => b?.misled)) fields.misled();
@@ -94,7 +108,15 @@ export class LocalMatch implements MatchConnection {
     const { steps, alpha } = advanceFrame(this.loop, frameSeconds);
     for (let i = 0; i < steps; i++) {
       this.snapshot();
-      this.inputs.set(this.playerId, sanitizeInput({ ...this.draft, dash: this.dashPending, useItem: this.itemPending, seq: ++this.seq }));
+      let input: PlayerInput;
+      if (this.reader) {
+        input = this.reader.inputAt(this.state.tick);
+      } else {
+        input = quantizeInput(sanitizeInput({ ...this.draft, dash: this.dashPending, useItem: this.itemPending, seq: ++this.seq }));
+        // Stop recording once the match is over; the log is exactly what the sim saw.
+        if (this.state.phase === 'racing') recordInput(this.log, this.state.tick, input);
+      }
+      this.inputs.set(this.playerId, input);
       this.dashPending = false;
       this.itemPending = false;
       step(this.state, this.inputs, SIM_DT);

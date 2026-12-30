@@ -2,6 +2,7 @@ import { CONFIG } from '../config';
 import { rankFraction } from '../items';
 import { angleDelta, clamp, lerp } from '../math';
 import { nextFloat, nextRange } from '../rng';
+import { inArena } from '../egg';
 import { halfWidthAt } from '../track/query';
 import { IDLE_INPUT, type Brain, type MatchState, type Persona, type PlayerInput, type Swimmer } from '../types';
 import { clearAhead, getNavFields, navCost, navTerrain, pickDirection, type NavField } from './nav';
@@ -107,6 +108,18 @@ function refresh(state: MatchState, bot: Swimmer, brain: Brain, t: Traits, field
         brain.target = -2 - i;
       }
     });
+  }
+
+  // At the egg, fighters go after whoever is closest to winning.
+  if (state.phase === 'racing' && inArena(state, bot) && t.attackRange > 0 && brain.persona !== 'drafter') {
+    let top = Math.max(1, bot.eggHits);
+    for (const s of state.swimmers) {
+      if (s === bot || !free(s) || s.eggHits <= top || s.eggHits < 2) continue;
+      if (Math.hypot(s.x - state.egg.x, s.y - state.egg.y) > 320) continue;
+      if (!s.isBot && (isLast(state, s) || botsOn(state, s.id, bot.id) >= cfg.maxBotsOnOneHuman)) continue;
+      top = s.eggHits;
+      brain.target = s.id;
+    }
   }
 
   // Bubble: the nearest useful one that is not behind us and not in a bad spot.
@@ -285,6 +298,17 @@ export function botInput(state: MatchState, bot: Swimmer, dt: number): PlayerInp
         dashAngle = Math.atan2(quarry.y + quarry.vy * lead - bot.y, quarry.x + quarry.vx * lead - bot.x);
         brain.betray = false;
       }
+    }
+  }
+
+  // In the arena everyone has the same idea: hit the egg.
+  if (!dash && state.phase === 'racing' && inArena(state, bot) && bot.dashCooldown <= 0 && bot.dashTime <= 0 && bot.knockTime <= 0) {
+    const egg = state.egg;
+    const ex = egg.x - bot.x;
+    const ey = egg.y - bot.y;
+    if (Math.hypot(ex, ey) < egg.r + 190 && nextFloat(brain.rng) < 1 - Math.exp(-3 * (0.4 + skill) * dt)) {
+      dash = true;
+      dashAngle = Math.atan2(ey, ex);
     }
   }
 

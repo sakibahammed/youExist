@@ -1,4 +1,5 @@
 import { createCells } from './cells';
+import { createEgg } from './egg';
 import { createPickups } from './items';
 import { createSwimmer } from './match';
 import { createRng } from './rng';
@@ -21,6 +22,12 @@ export function testArena(track: Track = createStraightTrack(320), ...swimmers: 
     blobs: [],
     decoys: [],
     leader: -1,
+    egg: createEgg(track),
+    phase: 'racing',
+    winner: -1,
+    endReason: null,
+    finishedAt: -1,
+    secondWind: false,
     swimmers,
     events: [],
     brains: [],

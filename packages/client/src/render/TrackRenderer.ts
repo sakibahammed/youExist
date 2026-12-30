@@ -1,10 +1,19 @@
 import Phaser from 'phaser';
-import { CONFIG, type Cell, type PickupState, type Solid, type Track, type Zone } from '@youexist/shared';
+import { CONFIG, type Cell, type Egg, type PickupState, type Solid, type Track, type Zone } from '@youexist/shared';
 import type { Pose } from '../match/LocalMatch';
 import type { Mood } from './moods';
 
 const BIG = 4000;
 const TAU = Math.PI * 2;
+
+/** Crack paths in egg-local units (x in half-widths, y in half-heights); one more appears per hit. */
+const EGG_CRACKS: readonly number[][] = [
+  [-0.1, -0.95, 0.05, -0.6, -0.2, -0.4, 0.0, -0.15],
+  [0.55, -0.7, 0.35, -0.4, 0.5, -0.15, 0.3, 0.1],
+  [-0.7, 0.1, -0.4, 0.2, -0.5, 0.5, -0.2, 0.62],
+  [0.1, 0.95, 0.0, 0.6, 0.25, 0.4, 0.1, 0.15],
+  [0.9, 0.2, 0.55, 0.3, 0.6, 0.6, 0.3, 0.75],
+];
 
 /** Draws the walls, obstacles, hazard zones, white blood cells, tide and scent trail. Culled to the camera. */
 export class TrackRenderer {
@@ -23,7 +32,7 @@ export class TrackRenderer {
     return [this.under, this.over];
   }
 
-  draw(camera: Phaser.Cameras.Scene2D.Camera, mood: Mood, seconds: number, tideY: number, cells: readonly Pose[], cellData: readonly Cell[], pickups: readonly PickupState[]): void {
+  draw(camera: Phaser.Cameras.Scene2D.Camera, mood: Mood, seconds: number, tideY: number, cells: readonly Pose[], cellData: readonly Cell[], pickups: readonly PickupState[], egg: Egg, eggHits: number): void {
     const view = camera.worldView;
     const top = view.y - 80;
     const bottom = view.bottom + 80;
@@ -34,6 +43,7 @@ export class TrackRenderer {
     this.drawSolids(u, top, bottom, seconds, mood);
     this.drawScent(u, top, bottom, seconds);
     this.drawPickups(u, pickups, top, bottom, seconds);
+    this.drawEgg(u, egg, eggHits, top, bottom, seconds);
     this.drawCells(o, cells, cellData, top, bottom, seconds);
     this.drawTide(o, camera, tideY, seconds);
     this.drawWalls(o, view, mood, seconds);
@@ -182,6 +192,72 @@ export class TrackRenderer {
       g.fillCircle(s.x - s.r * 0.25, s.y - s.r * 0.3, s.r * 0.35);
       g.lineStyle(3, 0xffd0e6, 0.9);
       g.strokeCircle(s.x, s.y, s.r * pulse);
+    }
+  }
+
+  /** The egg: a warm glowing oval that cracks as someone nears winning, and warns before it shoves. */
+  private drawEgg(g: Phaser.GameObjects.Graphics, egg: Egg, hits: number, top: number, bottom: number, seconds: number): void {
+    if (egg.r <= 0 || egg.y + 320 < top || egg.y - 320 > bottom) return;
+    const { x, y, r } = egg;
+    const cfg = CONFIG.egg;
+    const warn = egg.pulseTimer < 1 ? 1 - egg.pulseTimer : 0; // 0 -> 1 over the last second
+    const breathe = 1 + Math.sin(seconds * 2) * 0.03 + warn * 0.06;
+
+    // Halo, brighter as a pulse approaches.
+    g.fillStyle(0xffd36b, 0.07 + warn * 0.1);
+    g.fillCircle(x, y, r * 4.4);
+    g.fillStyle(0xffd36b, 0.1 + warn * 0.12);
+    g.fillCircle(x, y, r * 2.6);
+    g.fillStyle(0xfff0b0, 0.16 + warn * 0.14);
+    g.fillCircle(x, y, r * 1.6 * breathe);
+
+    // Warning ring closing in on the egg: the shove is coming.
+    if (warn > 0) {
+      g.lineStyle(4, 0xffe9a0, 0.2 + warn * 0.6);
+      g.strokeCircle(x, y, cfg.pulseRadius - (cfg.pulseRadius - r - 14) * warn);
+    }
+
+    // The shell: stacked ovals for depth.
+    const w = r * 0.9 * breathe;
+    const h = r * 1.12 * breathe;
+    g.fillStyle(0xd99a2b, 1);
+    g.fillEllipse(x, y, w * 2, h * 2);
+    g.fillStyle(0xffc857, 1);
+    g.fillEllipse(x - 2, y - 2, w * 1.85, h * 1.85);
+    g.fillStyle(0xffe9a8, 0.95);
+    g.fillEllipse(x - w * 0.18, y - h * 0.22, w * 1.2, h * 1.25);
+    g.fillStyle(0xffffff, 0.8);
+    g.fillEllipse(x - w * 0.42, y - h * 0.5, w * 0.34, h * 0.24);
+    g.lineStyle(3, 0xfff3c4, 0.9);
+    g.strokeEllipse(x, y, w * 2, h * 2);
+
+    // Cracks grow with the best player's progress.
+    g.lineStyle(3, 0x6b3d05, 0.9);
+    for (let i = 0; i < Math.min(hits, EGG_CRACKS.length); i++) {
+      const pts = EGG_CRACKS[i]!;
+      g.beginPath();
+      g.moveTo(x + pts[0]! * w, y + pts[1]! * h);
+      for (let k = 2; k < pts.length; k += 2) g.lineTo(x + pts[k]! * w, y + pts[k + 1]! * h);
+      g.strokePath();
+    }
+    if (hits > 0) {
+      // Light leaking through the cracks.
+      g.lineStyle(7, 0xfff3c4, 0.15 + 0.05 * hits);
+      for (let i = 0; i < Math.min(hits, EGG_CRACKS.length); i++) {
+        const pts = EGG_CRACKS[i]!;
+        g.beginPath();
+        g.moveTo(x + pts[0]! * w, y + pts[1]! * h);
+        for (let k = 2; k < pts.length; k += 2) g.lineTo(x + pts[k]! * w, y + pts[k + 1]! * h);
+        g.strokePath();
+      }
+    }
+
+    // Sparkles orbiting.
+    for (let i = 0; i < 6; i++) {
+      const a = seconds * 0.7 + (i / 6) * TAU;
+      const d = r * (2 + 0.25 * Math.sin(seconds * 1.3 + i));
+      g.fillStyle(0xfff0b0, 0.7);
+      g.fillCircle(x + Math.cos(a) * d, y + Math.sin(a) * d * 0.8, 3.2);
     }
   }
 

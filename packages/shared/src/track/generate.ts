@@ -110,12 +110,13 @@ export function generateTrack(seed: number): Track {
   b.wall(0, stages[0]!.halfWidth);
 
   stages.forEach((stage, index) => {
+    // A stage starts where the previous one ended; the wall transition belongs to the new stage.
+    const sectionBottom = b.y;
     if (index > 0) {
       // Ease the walls into the new stage's width.
       b.y -= cfg.transition;
       b.wall(b.y, stage.halfWidth);
     }
-    const sectionBottom = b.y;
     const { opener, pool } = STAGE_CHUNKS[index]!;
     for (const chunk of pickChunks(rng, pool, stage.chunks, opener)) {
       b.place(chunk, nextFloat(rng) < 0.5 ? -1 : 1, stage.halfWidth);

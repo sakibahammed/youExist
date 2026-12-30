@@ -2,6 +2,8 @@ import { absorbWithShield, awardBounty } from './bounty';
 import { CONFIG } from './config';
 import { clamp } from './math';
 import { dashAge, isDashing } from './movement';
+import { nearEgg } from './egg';
+import { sectionAt } from './track/query';
 import type { KnockoutCause, MatchState, Swimmer } from './types';
 
 /**
@@ -9,7 +11,7 @@ import type { KnockoutCause, MatchState, Swimmer } from './types';
  * (px, py) and B-A displacement (dx, dy). Swept, so fast dashers can't
  * tunnel through each other. Returns the squared distance.
  */
-function closestApproach2(px: number, py: number, dx: number, dy: number): number {
+export function closestApproach2(px: number, py: number, dx: number, dy: number): number {
   const dd = dx * dx + dy * dy;
   const t = dd > 0 ? clamp(-(px * dx + py * dy) / dd, 0, 1) : 0;
   const cx = px + dx * t;
@@ -42,6 +44,30 @@ export function launch(s: Swimmer, dirX: number, dirY: number, speed: number, se
   s.wallSlammed = false;
 }
 
+/**
+ * Second Wind: once per match, a player knocked out in the early stages
+ * respawns at the tide edge with half health instead.
+ */
+function trySecondWind(state: MatchState, s: Swimmer): boolean {
+  const c = CONFIG.secondWind;
+  if (!state.secondWind || s.isBot || s.secondWindUsed || state.phase !== 'racing') return false;
+  if (sectionAt(state.track, s.y).stage > c.maxStage) return false;
+  s.secondWindUsed = true;
+  s.health = c.health;
+  s.y = Math.min(state.track.bottom - 40, state.tide.y - 90);
+  s.vx = 0;
+  s.vy = 0;
+  s.dashTime = 0;
+  s.knockTime = 0;
+  s.invulnTime = c.invulnSeconds;
+  if (s.heldBy >= 0) {
+    for (const cell of state.cells) if (cell.holding === s.id) cell.holding = -1;
+    s.heldBy = -1;
+  }
+  state.events.push({ type: 'secondWind', id: s.id, x: s.x, y: s.y });
+  return true;
+}
+
 /** Who gets credit if this swimmer is knocked out now: their last hitter, if recent. */
 export function creditFor(state: MatchState, victim: Swimmer): number {
   return state.time - victim.lastHitTime <= CONFIG.bump.creditSeconds ? victim.lastHitBy : -1;
@@ -60,7 +86,9 @@ export function damage(state: MatchState, victim: Swimmer, amount: number, by: n
     victim.lastHitTime = state.time;
   }
   if (victim.health === 0) {
+    if (trySecondWind(state, victim)) return;
     victim.alive = false;
+    victim.diedAt = state.time;
     victim.dashTime = 0;
     const credited = creditFor(state, victim);
     victim.knockedOutBy = credited;
@@ -89,6 +117,10 @@ function hit(state: MatchState, attacker: Swimmer, victim: Swimmer): void {
   ky /= k;
 
   launch(victim, kx, ky, b.knockbackSpeed, b.knockSeconds);
+  if (victim.eggHits > 0 && nearEgg(state, victim)) {
+    victim.eggHits--;
+    state.events.push({ type: 'eggLoss', id: victim.id, hits: victim.eggHits });
+  }
   victim.invulnTime = b.invulnSeconds;
   victim.dashTime = 0;
   attacker.dashTime = 0;

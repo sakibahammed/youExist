@@ -134,6 +134,25 @@ export function collideWorld(state: MatchState, s: Swimmer): void {
     }
   }
 
+  // The egg is solid: swimmers bump off it (only a dash-hit counts as a hit).
+  const egg = state.egg;
+  const ex = s.x - egg.x;
+  const ey = s.y - egg.y;
+  const ed = Math.hypot(ex, ey);
+  const reach = egg.r + r;
+  if (ed < reach && egg.r > 0) {
+    const nx = ed > 1e-6 ? ex / ed : 0;
+    const ny = ed > 1e-6 ? ey / ed : 1;
+    s.x += nx * (reach - ed);
+    s.y += ny * (reach - ed);
+    const vn = s.vx * nx + s.vy * ny;
+    if (vn < 0) {
+      impact = Math.max(impact, -vn);
+      s.vx -= (1 + restitution) * vn * nx;
+      s.vy -= (1 + restitution) * vn * ny;
+    }
+  }
+
   if (impact > 0) checkWallSlam(state, s, impact);
 }
 

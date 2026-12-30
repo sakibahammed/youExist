@@ -8,7 +8,19 @@ export interface Progress {
   player: number;
   leader: number;
   tide: number;
+  /** Egg hits (of 5) for the player and for whoever is closest to winning. */
+  eggMine: number;
+  eggBest: number;
+  eggBestName: string;
+  /** Show the egg pips (once anyone has scored or the player is in the arena). */
+  showEgg: boolean;
+  /** The egg is close enough to smash: the button says SMASH and a prompt appears. */
+  eggNear: boolean;
+  /** Screen-space spot on the edge pointing at the egg while it is off-screen, else null. */
+  eggArrow: { x: number; y: number; angle: number } | null;
 }
+
+type Mode = 'play' | 'ko' | 'spectate' | 'result';
 
 const FONT = 'system-ui, sans-serif';
 const FEED_LINES = 4;
@@ -24,6 +36,13 @@ export class Hud {
   private readonly koTitle: Phaser.GameObjects.Text;
   private readonly koSub: Phaser.GameObjects.Text;
   private readonly banner: Phaser.GameObjects.Text;
+  private readonly againLabel: Phaser.GameObjects.Text;
+  private readonly hintLabel: Phaser.GameObjects.Text;
+  private readonly eggLabel: Phaser.GameObjects.Text;
+  private readonly promptLabel: Phaser.GameObjects.Text;
+  private readonly arrowLabel: Phaser.GameObjects.Text;
+  private mode: Mode = 'play';
+  private again = { x: 0, y: 0, w: 0, h: 0 };
   private readonly slotLabel: Phaser.GameObjects.Text;
   private readonly draftLabel: Phaser.GameObjects.Text;
   private slot = { x: 0, y: 0, r: 0 };
@@ -43,6 +62,11 @@ export class Hud {
     this.koTitle = this.text(0, 0, 'KNOCKED OUT', 64).setOrigin(0.5).setVisible(false);
     this.koSub = this.text(0, 0, '', 26).setOrigin(0.5).setVisible(false).setAlign('center');
     this.banner = this.text(0, 0, '', 46).setOrigin(0.5).setAlpha(0);
+    this.againLabel = this.text(0, 0, 'PLAY AGAIN', 34).setOrigin(0.5).setVisible(false).setColor('#1b1405').setStroke('#ffd166', 0);
+    this.hintLabel = this.text(0, 0, '', 20).setOrigin(0.5).setVisible(false).setAlign('center');
+    this.eggLabel = this.text(0, 0, '', 17).setOrigin(0.5, 0).setVisible(false);
+    this.promptLabel = this.text(0, 0, 'SMASH INTO THE EGG!', 40).setOrigin(0.5).setColor('#ffd36b').setVisible(false);
+    this.arrowLabel = this.text(0, 0, 'THE EGG', 18).setOrigin(0.5).setColor('#ffd36b').setVisible(false);
     this.slotLabel = this.text(0, 0, '', 18).setOrigin(0.5, 0);
     this.draftLabel = this.text(244, 36, 'DRAFT +15%', 15).setOrigin(0, 0.5).setColor('#9fe8ff').setVisible(false);
   }
@@ -82,13 +106,37 @@ export class Hud {
       .setPosition(this.showDashButton ? this.slot.x : 16, this.slot.y + this.slot.r + 8);
     this.feed.forEach((f, i) => f.text.setPosition(width - 16, 16 + i * 28));
     this.banner.setPosition(width / 2, height * 0.28);
-    this.koTitle.setPosition(width / 2, height * 0.4);
-    this.koSub.setPosition(width / 2, height * 0.4 + 80);
+    this.koTitle.setPosition(width / 2, height * 0.26);
+    this.koSub.setPosition(width / 2, height * 0.26 + 120);
+    this.hintLabel.setPosition(width / 2, height * 0.66 + 80);
+    this.eggLabel.setPosition(width / 2, 52);
+    this.promptLabel.setPosition(width / 2, height * 0.2);
+    this.placeAgain();
+  }
+
+  /** The Play Again button is big on the cards and a small pill while spectating. */
+  private placeAgain(): void {
+    const pill = this.mode === 'spectate';
+    this.again = pill
+      ? { x: this.width / 2, y: this.height - 56, w: 250, h: 56 }
+      : { x: this.width / 2, y: this.height * 0.66, w: 380, h: 88 };
+    this.againLabel.setPosition(this.again.x, this.again.y).setFontSize(pill ? 24 : 36);
+  }
+
+  /** Is a tap at (x, y) on the Play Again button? */
+  hitAgain(x: number, y: number): boolean {
+    if (this.mode === 'play') return false;
+    const a = this.again;
+    return Math.abs(x - a.x) <= a.w / 2 + 12 && Math.abs(y - a.y) <= a.h / 2 + 12;
+  }
+
+  get overlay(): Mode {
+    return this.mode;
   }
 
   /** Everything this HUD draws, for camera assignment. */
   objects(): Phaser.GameObjects.GameObject[] {
-    return [this.gfx, this.dashLabel, this.koTitle, this.koSub, this.banner, this.slotLabel, this.draftLabel, ...this.feed.map((f) => f.text)];
+    return [this.gfx, this.dashLabel, this.koTitle, this.koSub, this.banner, this.againLabel, this.hintLabel, this.eggLabel, this.promptLabel, this.arrowLabel, this.slotLabel, this.draftLabel, ...this.feed.map((f) => f.text)];
   }
 
   /** Add a line to the knockout feed (newest on top). */
@@ -101,14 +149,44 @@ export class Hud {
     this.feed[0]!.age = 0;
   }
 
-  showKnockedOut(by: string | null): void {
-    this.koTitle.setVisible(true).setAlpha(0).setScale(1.6);
-    this.koSub
-      .setText(`${by ? `by ${by}\n\n` : '\n\n'}Tap or click to swim again`)
-      .setVisible(true)
-      .setAlpha(0);
+  private pop(title: string, color: string): void {
+    this.koTitle.setText(title).setColor(color).setVisible(true).setAlpha(0).setScale(1.6);
     this.scene.tweens.add({ targets: this.koTitle, alpha: 1, scale: 1, duration: 350, ease: 'Back.Out' });
-    this.scene.tweens.add({ targets: this.koSub, alpha: 1, delay: 500, duration: 300 });
+  }
+
+  /** Knocked out: say who, offer Play Again, and invite a Godparent pick. */
+  showKnockedOut(by: string | null): void {
+    this.mode = 'ko';
+    this.placeAgain();
+    this.pop('KNOCKED OUT', '#ffffff');
+    this.koSub.setText(by ? `by ${by}` : 'what could have been...').setVisible(true).setAlpha(0);
+    this.scene.tweens.add({ targets: this.koSub, alpha: 1, delay: 400, duration: 300 });
+    this.hintLabel.setText('or tap any swimmer to be their godparent').setVisible(true);
+    this.againLabel.setVisible(true);
+  }
+
+  /** Watching the rest of the match, optionally cheering for someone. */
+  showSpectating(cheeringFor: string | null): void {
+    this.mode = 'spectate';
+    this.placeAgain();
+    this.koTitle.setVisible(false);
+    this.koSub.setVisible(false);
+    this.againLabel.setVisible(true);
+    this.hintLabel
+      .setText(cheeringFor ? `Godparent of ${cheeringFor}!  If they win, you earn a bonus.` : 'Tap a swimmer to be their godparent')
+      .setPosition(this.width / 2, 150)
+      .setVisible(true);
+  }
+
+  /** The plain-text result card at the end of a match. */
+  showResult(title: string, color: string, body: string): void {
+    this.mode = 'result';
+    this.placeAgain();
+    this.pop(title, color);
+    this.koSub.setText(body).setVisible(true).setAlpha(0).setFontSize(26).setLineSpacing(8);
+    this.scene.tweens.add({ targets: this.koSub, alpha: 1, delay: 350, duration: 300 });
+    this.hintLabel.setText('Space or tap to go again').setPosition(this.width / 2, this.height * 0.66 + 80).setVisible(true);
+    this.againLabel.setVisible(true);
   }
 
   update(player: Swimmer, button: DashButton, itemButton: DashButton, dt: number, progress: Progress): void {
@@ -126,10 +204,74 @@ export class Hud {
       f.text.setVisible(visible).setAlpha(Math.min(1, (FEED_SECONDS - f.age) * 2));
     }
 
-    if (!player.alive) {
-      g.fillStyle(0x000000, 0.45);
+    this.drawEgg(g, progress);
+    this.drawEggGuide(g, player, progress);
+
+    if (this.mode === 'ko' || this.mode === 'result') {
+      g.fillStyle(0x000000, 0.5);
       g.fillRect(0, 0, this.width, this.height);
     }
+    if (this.mode !== 'play') this.drawAgain(g);
+  }
+
+  private drawAgain(g: Phaser.GameObjects.Graphics): void {
+    const a = this.again;
+    const pulse = 0.5 + 0.5 * Math.sin(this.scene.time.now / 260);
+    g.fillStyle(0xffd166, 0.18 + 0.1 * pulse);
+    g.fillRoundedRect(a.x - a.w / 2 - 8, a.y - a.h / 2 - 8, a.w + 16, a.h + 16, a.h / 2 + 8);
+    g.fillStyle(0xffd166, 1);
+    g.fillRoundedRect(a.x - a.w / 2, a.y - a.h / 2, a.w, a.h, a.h / 2);
+  }
+
+  /** Near the egg: say what to do. Far but close by: point the way. */
+  private drawEggGuide(g: Phaser.GameObjects.Graphics, player: Swimmer, p: Progress): void {
+    const playing = this.mode === 'play' && player.alive;
+    const near = playing && p.eggNear;
+    // The touch button changes its label to match.
+    this.dashLabel.setText(near ? 'SMASH!' : 'DASH');
+    this.promptLabel.setVisible(near);
+    if (near) {
+      const pulse = 1 + 0.06 * Math.sin(this.scene.time.now / 160);
+      this.promptLabel.setScale(pulse);
+    }
+
+    const a = playing ? p.eggArrow : null;
+    this.arrowLabel.setVisible(a !== null);
+    if (!a) return;
+    const pulse = 0.7 + 0.3 * Math.sin(this.scene.time.now / 220);
+    const cos = Math.cos(a.angle);
+    const sin = Math.sin(a.angle);
+    g.fillStyle(0xffd36b, 0.25 * pulse);
+    g.fillCircle(a.x, a.y, 38);
+    g.fillStyle(0xffd36b, 1);
+    g.fillTriangle(
+      a.x + cos * 26, a.y + sin * 26,
+      a.x - cos * 14 - sin * 20, a.y - sin * 14 + cos * 20,
+      a.x - cos * 14 + sin * 20, a.y - sin * 14 - cos * 20,
+    );
+    this.arrowLabel.setPosition(a.x - cos * 46, a.y - sin * 46 - 4);
+  }
+
+  /** Five pips for egg progress: yours, and the closest rival's. */
+  private drawEgg(g: Phaser.GameObjects.Graphics, p: Progress): void {
+    this.eggLabel.setVisible(p.showEgg && this.mode === 'play');
+    if (!p.showEgg || this.mode !== 'play') return;
+    const n = CONFIG.egg.hitsToWin;
+    const gap = 30;
+    const x0 = this.width / 2 - ((n - 1) * gap) / 2;
+    for (let i = 0; i < n; i++) {
+      const x = x0 + i * gap;
+      g.lineStyle(3, 0xffd36b, 0.9);
+      g.strokeCircle(x, 24, 10);
+      if (i < p.eggMine) {
+        g.fillStyle(0xffd36b, 1);
+        g.fillCircle(x, 24, 10);
+      } else if (i < p.eggBest) {
+        g.fillStyle(0xff6b7a, 0.55);
+        g.fillCircle(x, 24, 6);
+      }
+    }
+    this.eggLabel.setText(p.eggBest > p.eggMine ? `${p.eggBestName} is ahead: ${p.eggBest}/${n}` : p.eggMine > 0 ? 'EGG' : '');
   }
 
   /** A thin cyan bar under the health bar while you are drafting. */
