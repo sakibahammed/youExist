@@ -26,7 +26,7 @@ const FONT = 'system-ui, sans-serif';
 const FEED_LINES = 4;
 const FEED_SECONDS = 4;
 const DASH_BUTTON_RADIUS = 78;
-const DPAD_RADIUS = 120;
+const DPAD_RADIUS = 92;
 
 /** Screen-space UI: health, dash button, knockout feed and the knocked-out card. */
 export class Hud {
@@ -97,14 +97,14 @@ export class Hud {
     this.height = height;
     // Touch: anchor the buttons to the bottom-right corner so they stay put under the thumb.
     const bx = width - DASH_BUTTON_RADIUS - 28;
-    const by = height - DASH_BUTTON_RADIUS - 56;
+    const by = height - DASH_BUTTON_RADIUS - 96;
     this.dashLabel.setPosition(bx, by);
     // D-pad in the bottom-left corner for the left thumb.
-    this.dpadPos = { x: DPAD_RADIUS + 28, y: height - DPAD_RADIUS - 56 };
+    this.dpadPos = { x: DPAD_RADIUS + 28, y: height - DPAD_RADIUS - 96 };
     place.dpad(this.dpadPos.x, this.dpadPos.y, this.showDashButton ? DPAD_RADIUS : 0);
     place.dash(bx, by, this.showDashButton ? DASH_BUTTON_RADIUS : 0);
     // The item slot is a button on touch, and a plain indicator (keys E / right click) on desktop.
-    this.slot = this.showDashButton ? { x: bx - 150, y: by + 24, r: 56 } : { x: 56, y: height - 120, r: 34 };
+    this.slot = this.showDashButton ? { x: bx - 150, y: by + 20, r: 52 } : { x: 56, y: height - 120, r: 34 };
     place.item(this.slot.x, this.slot.y, this.showDashButton ? this.slot.r : 0);
     // Centred under the touch button; left-aligned with the screen edge on desktop so it never clips.
     this.slotLabel
@@ -351,18 +351,22 @@ export class Hud {
 
   private drawDPad(g: Phaser.GameObjects.Graphics, d: DPad): void {
     const { x, y, radius: r } = d;
-    g.fillStyle(0xffffff, 0.08);
-    g.fillCircle(x, y, r);
-    g.lineStyle(4, 0xffffff, 0.3);
-    g.strokeCircle(x, y, r);
-    // Four arrows; each lights up while the held direction includes it.
+    const arm = r * 0.34; // half-width of each arm of the cross
+    // A plus-shaped pad with rounded arms, translucent so it doesn't hide the swimmers behind it.
+    g.fillStyle(0xffffff, 0.1);
+    g.fillRoundedRect(x - r, y - arm, r * 2, arm * 2, arm);
+    g.fillRoundedRect(x - arm, y - r, arm * 2, r * 2, arm);
+    g.lineStyle(3, 0xffffff, 0.3);
+    g.strokeRoundedRect(x - r, y - arm, r * 2, arm * 2, arm);
+    g.strokeRoundedRect(x - arm, y - r, arm * 2, r * 2, arm);
+    // Chevrons; each lights up while the held direction includes it.
     const arrows: Array<[number, number]> = [[0, -1], [1, 0], [0, 1], [-1, 0]];
     for (const [ax, ay] of arrows) {
       const on = (ax !== 0 && d.dx === ax) || (ay !== 0 && d.dy === ay);
-      const cx = x + ax * r * 0.62;
-      const cy = y + ay * r * 0.62;
-      const s = r * 0.2;
-      g.fillStyle(on ? 0xffd166 : 0xffffff, on ? 0.9 : 0.4);
+      const cx = x + ax * r * 0.66;
+      const cy = y + ay * r * 0.66;
+      const s = r * 0.14;
+      g.fillStyle(on ? 0xffd166 : 0xffffff, on ? 0.95 : 0.45);
       g.fillTriangle(
         cx + ax * s, cy + ay * s,
         cx - ax * s + ay * s, cy - ay * s + ax * s,

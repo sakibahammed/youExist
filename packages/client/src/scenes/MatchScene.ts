@@ -757,6 +757,8 @@ export class MatchScene extends Phaser.Scene {
     this.hint.setPosition(gameSize.width / 2, gameSize.height * 0.88);
     this.hint.setWordWrapWidth(gameSize.width - 64);
     this.debugText.y = gameSize.height - 12;
+    // On touch the bottom edge belongs to the controls; the debug line would sit under them.
+    this.debugText.setVisible(!this.sys.game.device.input.touch);
   }
 }
 
