@@ -158,7 +158,7 @@ export class MatchScene extends Phaser.Scene {
         0,
         0,
         touch
-          ? 'Drag anywhere to swim\nTap DASH to bump  ·  grab bubbles for items'
+          ? 'Use the D-pad to swim\nTap DASH to bump  ·  grab bubbles for items'
           : 'Move the mouse to swim  ·  WASD works too\nClick or Space to DASH  ·  E or right-click uses your item',
         { fontFamily: 'system-ui, sans-serif', fontSize: '26px', color: '#ffffff', align: 'center' },
       )
@@ -721,7 +721,7 @@ export class MatchScene extends Phaser.Scene {
     }
 
     const p = this.player();
-    this.hud.update(p, this.controls.dashButton, this.controls.itemButton, dt, this.progress());
+    this.hud.update(p, this.controls.dashButton, this.controls.itemButton, this.controls.dpad, dt, this.progress());
     this.drawTideAlarm(g, p.y, dt);
     const alive = this.match.state.swimmers.filter((s) => s.alive).length;
     this.debugText.setText(
@@ -750,6 +750,7 @@ export class MatchScene extends Phaser.Scene {
   private layout(gameSize: Phaser.Structs.Size): void {
     this.backdrop.resize(gameSize.width, gameSize.height);
     this.hud.layout(gameSize.width, gameSize.height, {
+      dpad: (x, y, r) => this.controls.setDPad(x, y, r),
       dash: (x, y, r) => this.controls.setDashButton(x, y, r),
       item: (x, y, r) => this.controls.setItemButton(x, y, r),
     });

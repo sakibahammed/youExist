@@ -15,6 +15,15 @@ export interface StickView {
   knobY: number;
 }
 
+/** On-screen D-pad for touch, in screen space. Radius 0 means hidden. `dx`/`dy` are the held direction (-1, 0 or 1). */
+export interface DPad {
+  x: number;
+  y: number;
+  radius: number;
+  dx: number;
+  dy: number;
+}
+
 type Keys = Record<'up' | 'down' | 'left' | 'right' | 'dash' | 'item', Phaser.Input.Keyboard.Key[]>;
 
 /** On-screen button for touch, in screen space. Radius 0 means hidden. */
@@ -29,7 +38,7 @@ export interface DashButton {
  * Turns mouse, keyboard and touch into a swim angle + throttle.
  * - Mouse: the swimmer follows the cursor; distance from it sets speed.
  * - Keyboard: WASD / arrows at full speed; wins while any key is held.
- * - Touch: press anywhere to place a floating stick; drag to steer.
+ * - Touch: hold the D-pad (8 directions) to steer; slide your thumb to change direction.
  * Dash: Space or left click on desktop; the DASH button on touch.
  * Item: E or right click on desktop; the item button on touch.
  */
@@ -41,6 +50,8 @@ export class Controls {
   private readonly scene: Phaser.Scene;
   private readonly keys: Keys | null;
   readonly dashButton: DashButton = { x: 0, y: 0, radius: 0, pressed: false };
+  readonly dpad: DPad = { x: 0, y: 0, radius: 0, dx: 0, dy: 0 };
+  private dpadPointerId = -1;
   private stickPointerId = -1;
   readonly itemButton: DashButton = { x: 0, y: 0, radius: 0, pressed: false };
   private dashPointerId = -1;
@@ -100,9 +111,18 @@ export class Controls {
     Object.assign(this.dashButton, { x, y, radius });
   }
 
+  /** Place the touch D-pad (screen space). Radius 0 hides it. */
+  setDPad(x: number, y: number, radius: number): void {
+    Object.assign(this.dpad, { x, y, radius });
+  }
+
   private readMovement(playerX: number, playerY: number, camera: Phaser.Cameras.Scene2D.Camera): InputDraft {
     const kb = this.readKeyboard();
     if (kb) return kb;
+
+    if (this.dpad.dx !== 0 || this.dpad.dy !== 0) {
+      return { ...IDLE_INPUT, angle: Math.atan2(this.dpad.dy, this.dpad.dx), throttle: 1 };
+    }
 
     if (this.stick.active) {
       const dx = this.stick.knobX - this.stick.baseX;
@@ -178,12 +198,38 @@ export class Controls {
       this.itemButton.pressed = true;
       return;
     }
+    if (this.dpad.radius > 0) {
+      if (this.dpadPointerId === -1 && Math.hypot(p.x - this.dpad.x, p.y - this.dpad.y) <= this.dpad.radius * 1.3) {
+        this.dpadPointerId = p.id;
+        this.setDPadDirection(p);
+      }
+      return;
+    }
     if (this.stickPointerId !== -1) return;
     this.stickPointerId = p.id;
     Object.assign(this.stick, { active: true, baseX: p.x, baseY: p.y, knobX: p.x, knobY: p.y });
   }
 
+  /** Snap the thumb's offset from the pad centre to one of 8 directions (none inside the dead centre). */
+  private setDPadDirection(p: Phaser.Input.Pointer): void {
+    const dx = p.x - this.dpad.x;
+    const dy = p.y - this.dpad.y;
+    if (Math.hypot(dx, dy) < this.dpad.radius * 0.2) {
+      this.dpad.dx = 0;
+      this.dpad.dy = 0;
+      return;
+    }
+    const step = Math.round(Math.atan2(dy, dx) / (Math.PI / 4));
+    const a = step * (Math.PI / 4);
+    this.dpad.dx = Math.round(Math.cos(a));
+    this.dpad.dy = Math.round(Math.sin(a));
+  }
+
   private onPointerMove(p: Phaser.Input.Pointer): void {
+    if (p.id === this.dpadPointerId) {
+      this.setDPadDirection(p);
+      return;
+    }
     if (p.id === this.stickPointerId) {
       const s = this.stick;
       s.knobX = p.x;
@@ -203,6 +249,12 @@ export class Controls {
   }
 
   private onPointerUp(p: Phaser.Input.Pointer): void {
+    if (p.id === this.dpadPointerId) {
+      this.dpadPointerId = -1;
+      this.dpad.dx = 0;
+      this.dpad.dy = 0;
+      return;
+    }
     if (p.id === this.dashPointerId) {
       this.dashPointerId = -1;
       this.dashButton.pressed = false;

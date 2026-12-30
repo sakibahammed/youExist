@@ -1,7 +1,7 @@
 import Phaser from 'phaser';
 import { CONFIG, type Swimmer } from '@youexist/shared';
 import { ITEM_STYLES, drawItemIcon } from './itemStyle';
-import type { DashButton } from '../input/Controls';
+import type { DashButton, DPad } from '../input/Controls';
 
 /** 0 = the start line, 1 = the egg. `leader` is -1 when the player leads. */
 export interface Progress {
@@ -26,6 +26,7 @@ const FONT = 'system-ui, sans-serif';
 const FEED_LINES = 4;
 const FEED_SECONDS = 4;
 const DASH_BUTTON_RADIUS = 78;
+const DPAD_RADIUS = 120;
 
 /** Screen-space UI: health, dash button, knockout feed and the knocked-out card. */
 export class Hud {
@@ -45,6 +46,7 @@ export class Hud {
   private again = { x: 0, y: 0, w: 0, h: 0 };
   private readonly slotLabel: Phaser.GameObjects.Text;
   private readonly draftLabel: Phaser.GameObjects.Text;
+  private dpadPos = { x: 0, y: 0 };
   private slot = { x: 0, y: 0, r: 0 };
   private bannerTween: Phaser.Tweens.Tween | undefined;
   private readonly showDashButton: boolean;
@@ -89,7 +91,7 @@ export class Hud {
   layout(
     width: number,
     height: number,
-    place: { dash: (x: number, y: number, r: number) => void; item: (x: number, y: number, r: number) => void },
+    place: { dpad: (x: number, y: number, r: number) => void; dash: (x: number, y: number, r: number) => void; item: (x: number, y: number, r: number) => void },
   ): void {
     this.width = width;
     this.height = height;
@@ -97,6 +99,9 @@ export class Hud {
     const bx = width - DASH_BUTTON_RADIUS - 28;
     const by = height - DASH_BUTTON_RADIUS - 56;
     this.dashLabel.setPosition(bx, by);
+    // D-pad in the bottom-left corner for the left thumb.
+    this.dpadPos = { x: DPAD_RADIUS + 28, y: height - DPAD_RADIUS - 56 };
+    place.dpad(this.dpadPos.x, this.dpadPos.y, this.showDashButton ? DPAD_RADIUS : 0);
     place.dash(bx, by, this.showDashButton ? DASH_BUTTON_RADIUS : 0);
     // The item slot is a button on touch, and a plain indicator (keys E / right click) on desktop.
     this.slot = this.showDashButton ? { x: bx - 150, y: by + 24, r: 56 } : { x: 56, y: height - 120, r: 34 };
@@ -190,13 +195,16 @@ export class Hud {
     this.againLabel.setVisible(true);
   }
 
-  update(player: Swimmer, button: DashButton, itemButton: DashButton, dt: number, progress: Progress): void {
+  update(player: Swimmer, button: DashButton, itemButton: DashButton, dpad: DPad, dt: number, progress: Progress): void {
     const g = this.gfx.clear();
     this.drawHealth(g, player);
     this.drawProgress(g, progress);
     this.drawSlot(g, player, itemButton);
     this.drawDraft(g, player);
-    if (this.showDashButton && player.alive) this.drawDashButton(g, player, button);
+    if (this.showDashButton && player.alive) {
+      this.drawDashButton(g, player, button);
+      this.drawDPad(g, dpad);
+    }
     this.dashLabel.setVisible(this.showDashButton && player.alive);
 
     for (const f of this.feed) {
@@ -339,6 +347,28 @@ export class Hud {
     g.fillRoundedRect(14, 14, w + 4, h + 4, 6);
     g.fillStyle(f > 0.6 ? 0x6ee787 : f > 0.3 ? 0xffd166 : 0xff5d6c, 1);
     if (f > 0) g.fillRoundedRect(16, 16, w * f, h, 5);
+  }
+
+  private drawDPad(g: Phaser.GameObjects.Graphics, d: DPad): void {
+    const { x, y, radius: r } = d;
+    g.fillStyle(0xffffff, 0.08);
+    g.fillCircle(x, y, r);
+    g.lineStyle(4, 0xffffff, 0.3);
+    g.strokeCircle(x, y, r);
+    // Four arrows; each lights up while the held direction includes it.
+    const arrows: Array<[number, number]> = [[0, -1], [1, 0], [0, 1], [-1, 0]];
+    for (const [ax, ay] of arrows) {
+      const on = (ax !== 0 && d.dx === ax) || (ay !== 0 && d.dy === ay);
+      const cx = x + ax * r * 0.62;
+      const cy = y + ay * r * 0.62;
+      const s = r * 0.2;
+      g.fillStyle(on ? 0xffd166 : 0xffffff, on ? 0.9 : 0.4);
+      g.fillTriangle(
+        cx + ax * s, cy + ay * s,
+        cx - ax * s + ay * s, cy - ay * s + ax * s,
+        cx - ax * s - ay * s, cy - ay * s - ax * s,
+      );
+    }
   }
 
   private drawDashButton(g: Phaser.GameObjects.Graphics, s: Swimmer, b: DashButton): void {
