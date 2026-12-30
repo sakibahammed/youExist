@@ -228,8 +228,17 @@ export class SwimmerRenderer {
     g.lineStyle(3, isPlayer ? COLORS.player : s.alive ? COLORS.tail : COLORS.dead, 0.85 * alpha);
     g.strokePoints(this.points, false);
 
-    g.fillStyle(isPlayer ? COLORS.player : COLORS.glow, (isPlayer ? 0.22 : 0.15) * alpha);
-    g.fillCircle(0, 0, R * 1.9);
+    if (isPlayer) {
+      // Pulsing golden halo so you can always find yourself in a crowd.
+      const pulse = 0.5 + 0.5 * Math.sin(this.clock * 5);
+      g.fillStyle(COLORS.player, (0.14 + 0.1 * pulse) * alpha);
+      g.fillCircle(0, 0, R * 2.8);
+      g.fillStyle(COLORS.player, 0.3 * alpha);
+      g.fillCircle(0, 0, R * 1.9);
+    } else {
+      g.fillStyle(COLORS.glow, 0.15 * alpha);
+      g.fillCircle(0, 0, R * 1.9);
+    }
 
     // Head with squash and stretch.
     const age = this.squashAge[s.id]!;
@@ -237,11 +246,25 @@ export class SwimmerRenderer {
     const stretch = (dashing ? 0.12 : 0) + sq;
     g.fillStyle(color, alpha);
     g.fillEllipse(0, 0, 2 * R * (1 + stretch), 2 * R * (1 - stretch * 0.6));
+    if (isPlayer) {
+      g.lineStyle(3, 0xffffff, 0.95 * alpha);
+      g.strokeEllipse(0, 0, 2 * R * (1 + stretch), 2 * R * (1 - stretch * 0.6));
+    }
     g.fillStyle(0xffffff, 0.8 * alpha);
     g.fillCircle(R * 0.15, -R * 0.4, R * 0.28);
 
     this.drawEyes(g, dashing, dizzy, alpha);
     g.restore();
+
+    if (isPlayer && s.alive) {
+      // A bobbing arrow above the head, past the health bar, pointing down at you.
+      const ax = pose.x;
+      const ay = pose.y - R - 34 + Math.sin(this.clock * 6) * 3;
+      g.fillStyle(0x070b1a, 0.55);
+      g.fillTriangle(ax - 11, ay - 8, ax + 11, ay - 8, ax, ay + 10);
+      g.fillStyle(COLORS.player, 1);
+      g.fillTriangle(ax - 8, ay - 5, ax + 8, ay - 5, ax, ay + 7);
+    }
 
     if (s.shield) {
       // Bubble Shield: shimmering ring that flickers as its hazard time runs out.
