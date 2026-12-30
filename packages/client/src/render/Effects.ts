@@ -30,6 +30,17 @@ export interface BurstOptions {
   spread?: number;
 }
 
+interface Ring {
+  active: boolean;
+  x: number;
+  y: number;
+  radius: number;
+  life: number;
+  maxLife: number;
+  color: number;
+}
+
+const MAX_RINGS = 8;
 const MAX_PARTICLES = 400;
 const MAX_TEXTS = 16;
 /** Water drag on particles (1/s). */
@@ -40,6 +51,10 @@ export class Effects {
   private readonly gfx: Phaser.GameObjects.Graphics;
   private readonly particles: Particle[];
   private readonly texts: FloatText[];
+  private readonly rings: Ring[] = Array.from({ length: MAX_RINGS }, () => ({
+    active: false, x: 0, y: 0, radius: 0, life: 0, maxLife: 1, color: 0xffffff,
+  }));
+  private nextRing = 0;
   private nextParticle = 0;
   private nextText = 0;
   /** Cheap deterministic-enough variation for visuals (not the sim). */
@@ -91,6 +106,13 @@ export class Effects {
     }
   }
 
+  /** An expanding ring, e.g. a shockwave. */
+  ring(x: number, y: number, radius: number, color: number, life = 0.45): void {
+    const r = this.rings[this.nextRing]!;
+    this.nextRing = (this.nextRing + 1) % MAX_RINGS;
+    Object.assign(r, { active: true, x, y, radius, life, maxLife: life, color });
+  }
+
   float(x: number, y: number, message: string, color: string, size = 28): void {
     const t = this.texts[this.nextText]!;
     this.nextText = (this.nextText + 1) % MAX_TEXTS;
@@ -116,6 +138,19 @@ export class Effects {
       const f = p.life / p.maxLife;
       g.fillStyle(p.color, f);
       g.fillCircle(p.x, p.y, p.size * (0.5 + f * 0.5));
+    }
+
+    for (const r of this.rings) {
+      if (!r.active) continue;
+      r.life -= dt;
+      if (r.life <= 0) {
+        r.active = false;
+        continue;
+      }
+      const f = 1 - r.life / r.maxLife; // 0 -> 1
+      const radius = r.radius * (1 - (1 - f) ** 3);
+      g.lineStyle(10 * (1 - f) + 2, r.color, (1 - f) * 0.9);
+      g.strokeCircle(r.x, r.y, radius);
     }
 
     for (const t of this.texts) {

@@ -1,3 +1,4 @@
+import { absorbWithShield } from './bounty';
 import { creditFor, damage } from './combat';
 import { CONFIG } from './config';
 import { nextFloat } from './rng';
@@ -19,6 +20,8 @@ export function createCells(track: Track): Cell[] {
     ignoreId: -1,
     ignoreTime: 0,
     target: -1,
+    forceTarget: -1,
+    forceTime: 0,
   }));
 }
 
@@ -32,6 +35,7 @@ export function updateCells(state: MatchState, dt: number): void {
 
   for (const cell of state.cells) {
     cell.ignoreTime = Math.max(0, cell.ignoreTime - dt);
+    cell.forceTime = Math.max(0, cell.forceTime - dt);
 
     if (cell.holding >= 0) {
       const victim = state.swimmers[cell.holding]!;
@@ -51,13 +55,14 @@ export function updateCells(state: MatchState, dt: number): void {
     }
 
     const target = findTarget(state, cell);
-    cell.target = target ? target.id : -1;
+    cell.target = target.id;
+    const speed = c.speed * (cell.forceTime > 0 ? CONFIG.items.magnet.cellSpeedMult : 1);
     let gx = 0;
     let gy = 0;
-    if (target) {
+    if (target.id !== -1) {
       const d = Math.hypot(target.x - cell.x, target.y - cell.y) || 1;
-      gx = ((target.x - cell.x) / d) * c.speed;
-      gy = ((target.y - cell.y) / d) * c.speed;
+      gx = ((target.x - cell.x) / d) * speed;
+      gy = ((target.y - cell.y) / d) * speed;
     } else {
       const d = Math.hypot(cell.homeX - cell.x, cell.homeY - cell.y);
       if (d > 30) {
@@ -68,6 +73,16 @@ export function updateCells(state: MatchState, dt: number): void {
     cell.vx += (gx - cell.vx) * k;
     cell.vy += (gy - cell.vy) * k;
     move(cell, state.track, dt);
+
+    // A decoy that gets caught pops.
+    for (let i = state.decoys.length - 1; i >= 0; i--) {
+      const d = state.decoys[i]!;
+      const reach = c.radius + CONFIG.swimmer.radius;
+      if ((d.x - cell.x) ** 2 + (d.y - cell.y) ** 2 <= reach * reach) {
+        state.events.push({ type: 'decoyPop', x: d.x, y: d.y });
+        state.decoys.splice(i, 1);
+      }
+    }
 
     for (const s of state.swimmers) {
       if (!canSwallow(cell, s)) continue;
@@ -84,20 +99,45 @@ function canSwallow(cell: Cell, s: Swimmer): boolean {
   return s.alive && s.heldBy < 0 && s.invulnTime <= 0 && !(s.id === cell.ignoreId && cell.ignoreTime > 0);
 }
 
-/** Nearest swimmer it can see, as long as chasing it doesn't drag the cell off its patch. */
-function findTarget(state: MatchState, cell: Cell): Swimmer | undefined {
+interface Target {
+  /** Swimmer id, -2 for a decoy, -1 for nothing. */
+  id: number;
+  x: number;
+  y: number;
+}
+const scratchTarget: Target = { id: -1, x: 0, y: 0 };
+
+/**
+ * What the cell is after: a Cell Magnet target from any distance, otherwise the
+ * nearest swimmer or decoy it can see, as long as chasing doesn't drag it off its patch.
+ */
+function findTarget(state: MatchState, cell: Cell): Target {
   const c = CONFIG.cell;
-  let best: Swimmer | undefined;
-  let bestD2 = c.aggroRange * c.aggroRange;
-  for (const s of state.swimmers) {
-    if (!canSwallow(cell, s)) continue;
-    const d2 = (s.x - cell.x) ** 2 + (s.y - cell.y) ** 2;
-    if (d2 >= bestD2) continue;
-    if ((s.x - cell.homeX) ** 2 + (s.y - cell.homeY) ** 2 > c.leash * c.leash) continue;
-    best = s;
-    bestD2 = d2;
+  scratchTarget.id = -1;
+
+  if (cell.forceTime > 0) {
+    const s = state.swimmers[cell.forceTarget];
+    if (s && canSwallow(cell, s)) {
+      scratchTarget.id = s.id;
+      scratchTarget.x = s.x;
+      scratchTarget.y = s.y;
+      return scratchTarget;
+    }
   }
-  return best;
+
+  let bestD2 = c.aggroRange * c.aggroRange;
+  const consider = (id: number, x: number, y: number): void => {
+    const d2 = (x - cell.x) ** 2 + (y - cell.y) ** 2;
+    if (d2 >= bestD2) return;
+    if ((x - cell.homeX) ** 2 + (y - cell.homeY) ** 2 > c.leash * c.leash) return;
+    scratchTarget.id = id;
+    scratchTarget.x = x;
+    scratchTarget.y = y;
+    bestD2 = d2;
+  };
+  for (const s of state.swimmers) if (canSwallow(cell, s)) consider(s.id, s.x, s.y);
+  for (const d of state.decoys) consider(-2, d.x, d.y);
+  return scratchTarget;
 }
 
 function move(cell: Cell, track: Track, dt: number): void {
@@ -110,6 +150,13 @@ function move(cell: Cell, track: Track, dt: number): void {
 }
 
 function swallow(state: MatchState, cell: Cell, s: Swimmer): void {
+  if (absorbWithShield(state, s, -1, 'cell')) {
+    // The bubble pops and the cell backs off for a moment.
+    cell.ignoreId = s.id;
+    cell.ignoreTime = CONFIG.cell.ignoreSeconds;
+    s.invulnTime = CONFIG.cell.invulnAfterSpit;
+    return;
+  }
   cell.holding = s.id;
   cell.holdTime = CONFIG.cell.holdSeconds;
   s.heldBy = cell.id;

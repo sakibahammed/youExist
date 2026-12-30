@@ -44,6 +44,47 @@ export interface Swimmer {
   knockedOutBy: number;
   /** White blood cell currently holding this swimmer (-1 = free). */
   heldBy: number;
+  /** The one item being carried, if any. */
+  item: ItemKind | null;
+  shield: boolean;
+  /** Seconds of hazard damage the shield can still absorb. */
+  shieldBudget: number;
+  /** Seconds of Sugar Rush left. */
+  rushTime: number;
+  /** Seconds of mucus-blob slow left. */
+  slowTime: number;
+  /** Earned this match; shown on the result screens later. */
+  coins: number;
+}
+
+export type ItemKind = 'sugar' | 'shield' | 'shockwave' | 'blob' | 'decoy' | 'magnet';
+
+/** A bubble that spawns again after being taken. */
+export interface PickupState {
+  active: boolean;
+  /** Seconds until it comes back. */
+  timer: number;
+}
+
+/** A thrown mucus blob. */
+export interface Blob {
+  owner: number;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  life: number;
+}
+
+/** A fake swimmer that cells chase. */
+export interface Decoy {
+  owner: number;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  angle: number;
+  life: number;
 }
 
 /** A white blood cell: chases the nearest swimmer, swallows, spits out. */
@@ -61,8 +102,11 @@ export interface Cell {
   /** Swimmer it just spat out and ignores for a moment. */
   ignoreId: number;
   ignoreTime: number;
-  /** Swimmer it is chasing (-1 = none), for the eyes. */
+  /** What it is chasing, for the eyes: a swimmer id, -2 for a decoy, -1 for nothing. */
   target: number;
+  /** Cell Magnet: chase this swimmer from any distance for a while. */
+  forceTarget: number;
+  forceTime: number;
 }
 
 export interface Tide {
@@ -81,6 +125,14 @@ export type MatchEvent =
   | { type: 'dodge'; id: number; from: number }
   | { type: 'wallSlam'; victim: number; by: number; x: number; y: number; damage: number }
   | { type: 'bounce'; id: number; x: number; y: number }
+  | { type: 'pickup'; id: number; kind: ItemKind | 'vitamin'; x: number; y: number }
+  | { type: 'itemUsed'; id: number; kind: ItemKind }
+  | { type: 'shockwave'; id: number; x: number; y: number; radius: number }
+  | { type: 'blobHit'; victim: number; x: number; y: number }
+  | { type: 'decoyPop'; x: number; y: number }
+  | { type: 'shieldBreak'; id: number; by: number; x: number; y: number; reason: 'bump' | 'hazard' | 'shockwave' | 'blob' | 'cell' }
+  | { type: 'crown'; id: number }
+  | { type: 'bounty'; id: number; victim: number; coins: number }
   | { type: 'swallow'; cell: number; victim: number; x: number; y: number }
   | { type: 'spit'; cell: number; victim: number }
   | { type: 'knockout'; victim: number; by: number; cause: KnockoutCause };
@@ -94,6 +146,11 @@ export interface MatchState {
   track: Track;
   tide: Tide;
   cells: Cell[];
+  pickups: PickupState[];
+  blobs: Blob[];
+  decoys: Decoy[];
+  /** Swimmer wearing the crown (-1 = nobody yet). */
+  leader: number;
   swimmers: Swimmer[];
   /** Events from the most recent tick only. */
   events: MatchEvent[];

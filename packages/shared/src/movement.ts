@@ -20,6 +20,8 @@ export function tickTimers(s: Swimmer, dt: number): void {
   s.dashBuffer = Math.max(0, s.dashBuffer - dt);
   s.knockTime = Math.max(0, s.knockTime - dt);
   s.invulnTime = Math.max(0, s.invulnTime - dt);
+  s.rushTime = Math.max(0, s.rushTime - dt);
+  s.slowTime = Math.max(0, s.slowTime - dt);
 }
 
 export function isDashing(s: Swimmer): boolean {

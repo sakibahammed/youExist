@@ -3,19 +3,13 @@ import { resolveDashes } from './combat';
 import { CONFIG, SIM_DT } from './config';
 import { createSwimmer, step } from './match';
 import { createStraightTrack } from './track/query';
-import { createTide } from './world';
-import { createRng } from './rng';
+import { testArena } from './testing';
 import { IDLE_INPUT, type MatchEvent, type MatchState, type PlayerInput, type Swimmer } from './types';
 
 const R = CONFIG.swimmer.radius;
 const WALL = 320 - R;
 
-function arena(...swimmers: Swimmer[]): MatchState {
-  return {
-    seed: 1, tick: 0, time: 0, rng: createRng(1), track: createStraightTrack(320), tide: createTide(),
-    cells: [], swimmers, events: [], bots: 'idle',
-  };
-}
+const arena = (...swimmers: Swimmer[]): MatchState => testArena(createStraightTrack(320), ...swimmers);
 
 function at(id: number, x: number, y: number, overrides: Partial<Swimmer> = {}): Swimmer {
   return { ...createSwimmer(id, false, x, y), ...overrides };

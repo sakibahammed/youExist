@@ -27,6 +27,11 @@ export function sparringBotInput(state: MatchState, bot: Swimmer, dt: number): P
     }
   }
 
+  // Use a held item now and then, so bots throw blobs and shockwaves around.
+  if (bot.item && nextFloat(state.rng) < 0.35 * dt) {
+    return { ...IDLE_INPUT, angle: bot.angle, throttle: 0.5, useItem: true };
+  }
+
   if (target && bot.dashCooldown <= 0) {
     const chance = target.isBot ? cfg.dashAtBotPerSecond : cfg.dashAtHumanPerSecond;
     if (nextFloat(state.rng) < chance * dt) {

@@ -34,7 +34,7 @@ export interface MatchConnection {
   readonly state: MatchState;
   /**
    * Latest input from the controls; used for every tick until replaced.
-   * `dash: true` is a one-shot press: it is held until a tick consumes it.
+   * `dash` and `useItem` are one-shot presses: each is held until a tick consumes it.
    */
   setInput(input: InputDraft): void;
   /** Events since the last call, oldest first. */
@@ -62,6 +62,7 @@ export class LocalMatch implements MatchConnection {
   private readonly inputs = new Map<number, PlayerInput>();
   private draft: InputDraft = IDLE_INPUT;
   private dashPending = false;
+  private itemPending = false;
   private seq = 0;
   private events: MatchEvent[] = [];
 
@@ -76,6 +77,7 @@ export class LocalMatch implements MatchConnection {
   setInput(input: InputDraft): void {
     this.draft = input;
     if (input.dash) this.dashPending = true;
+    if (input.useItem) this.itemPending = true;
   }
 
   drainEvents(): MatchEvent[] {
@@ -88,8 +90,9 @@ export class LocalMatch implements MatchConnection {
     const { steps, alpha } = advanceFrame(this.loop, frameSeconds);
     for (let i = 0; i < steps; i++) {
       this.snapshot();
-      this.inputs.set(this.playerId, sanitizeInput({ ...this.draft, dash: this.dashPending, seq: ++this.seq }));
+      this.inputs.set(this.playerId, sanitizeInput({ ...this.draft, dash: this.dashPending, useItem: this.itemPending, seq: ++this.seq }));
       this.dashPending = false;
+      this.itemPending = false;
       step(this.state, this.inputs, SIM_DT);
       this.events.push(...this.state.events);
     }

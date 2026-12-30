@@ -60,4 +60,16 @@ describe('LocalMatch', () => {
     expect(dashes).toEqual([{ type: 'dash', id: 0 }]);
     expect(match.drainEvents()).toEqual([]);
   });
+
+  it('delivers an item press to exactly one tick', () => {
+    const match = new LocalMatch(1, 'idle');
+    match.state.swimmers[0]!.item = 'shield';
+    match.update(SIM_DT * 0.5);
+    match.setInput({ ...up, useItem: true });
+    match.update(SIM_DT * 0.1); // no tick: press must survive
+    match.setInput({ ...up, useItem: false });
+    match.update(SIM_DT * 3);
+    expect(match.drainEvents().filter((e) => e.type === 'itemUsed')).toEqual([{ type: 'itemUsed', id: 0, kind: 'shield' }]);
+    expect(match.state.swimmers[0]!.shield).toBe(true);
+  });
 });

@@ -15,9 +15,9 @@ export interface StickView {
   knobY: number;
 }
 
-type Keys = Record<'up' | 'down' | 'left' | 'right' | 'dash', Phaser.Input.Keyboard.Key[]>;
+type Keys = Record<'up' | 'down' | 'left' | 'right' | 'dash' | 'item', Phaser.Input.Keyboard.Key[]>;
 
-/** On-screen dash button for touch, in screen space. */
+/** On-screen button for touch, in screen space. Radius 0 means hidden. */
 export interface DashButton {
   x: number;
   y: number;
@@ -31,6 +31,7 @@ export interface DashButton {
  * - Keyboard: WASD / arrows at full speed; wins while any key is held.
  * - Touch: press anywhere to place a floating stick; drag to steer.
  * Dash: Space or left click on desktop; the DASH button on touch.
+ * Item: E or right click on desktop; the item button on touch.
  */
 export class Controls {
   readonly stick: StickView = { active: false, baseX: 0, baseY: 0, knobX: 0, knobY: 0 };
@@ -41,8 +42,11 @@ export class Controls {
   private readonly keys: Keys | null;
   readonly dashButton: DashButton = { x: 0, y: 0, radius: 0, pressed: false };
   private stickPointerId = -1;
+  readonly itemButton: DashButton = { x: 0, y: 0, radius: 0, pressed: false };
   private dashPointerId = -1;
+  private itemPointerId = -1;
   private dashQueued = false;
+  private itemQueued = false;
   private mouseActive = false;
   private readonly worldPoint = new Phaser.Math.Vector2();
 
@@ -56,7 +60,18 @@ export class Controls {
     input.on(Phaser.Input.Events.POINTER_UP, this.onPointerUp, this);
     input.on(Phaser.Input.Events.POINTER_UP_OUTSIDE, this.onPointerUp, this);
     input.on(Phaser.Input.Events.GAME_OUT, this.onGameOut, this);
+
+    // Latch presses from the key-down event itself. `Key.JustDown` is cleared when the
+    // key-up is handled first, so a quick tap that starts and ends within one frame would be lost.
+    const kb = input.keyboard;
+    const onDash = (e: KeyboardEvent) => { if (!e.repeat) this.dashQueued = true; };
+    const onItem = (e: KeyboardEvent) => { if (!e.repeat) this.itemQueued = true; };
+    kb?.on('keydown-SPACE', onDash);
+    kb?.on('keydown-E', onItem);
+
     scene.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+      kb?.off('keydown-SPACE', onDash);
+      kb?.off('keydown-E', onItem);
       input.off(Phaser.Input.Events.POINTER_DOWN, this.onPointerDown, this);
       input.off(Phaser.Input.Events.POINTER_MOVE, this.onPointerMove, this);
       input.off(Phaser.Input.Events.POINTER_UP, this.onPointerUp, this);
@@ -67,11 +82,17 @@ export class Controls {
 
   /** Current input, given where the player's swimmer is in the world. */
   read(playerX: number, playerY: number, camera: Phaser.Cameras.Scene2D.Camera): InputDraft {
-    const keyDash = this.keys?.dash.some((k) => Phaser.Input.Keyboard.JustDown(k)) ?? false;
-    const dash = this.dashQueued || keyDash;
+    const dash = this.dashQueued;
     this.dashQueued = false;
-    if (dash) this.touched = true;
-    return { ...this.readMovement(playerX, playerY, camera), dash };
+    const useItem = this.itemQueued;
+    this.itemQueued = false;
+    if (dash || useItem) this.touched = true;
+    return { ...this.readMovement(playerX, playerY, camera), dash, useItem };
+  }
+
+  /** Place the touch item button (screen space). Radius 0 hides it. */
+  setItemButton(x: number, y: number, radius: number): void {
+    Object.assign(this.itemButton, { x, y, radius });
   }
 
   /** Place the touch dash button (screen space). Radius 0 hides it. */
@@ -122,6 +143,7 @@ export class Controls {
       left: add(K.A, K.LEFT),
       right: add(K.D, K.RIGHT),
       dash: add(K.SPACE),
+      item: add(K.E),
     };
   }
 
@@ -140,13 +162,20 @@ export class Controls {
     if (!p.wasTouch) {
       this.mouseActive = true;
       if (p.leftButtonDown()) this.dashQueued = true;
+      if (p.rightButtonDown()) this.itemQueued = true;
       return;
     }
-    const b = this.dashButton;
-    if (b.radius > 0 && Math.hypot(p.x - b.x, p.y - b.y) <= b.radius * 1.15) {
+    const hit = (b: DashButton) => b.radius > 0 && Math.hypot(p.x - b.x, p.y - b.y) <= b.radius * 1.15;
+    if (hit(this.dashButton)) {
       this.dashQueued = true;
       this.dashPointerId = p.id;
-      b.pressed = true;
+      this.dashButton.pressed = true;
+      return;
+    }
+    if (hit(this.itemButton)) {
+      this.itemQueued = true;
+      this.itemPointerId = p.id;
+      this.itemButton.pressed = true;
       return;
     }
     if (this.stickPointerId !== -1) return;
@@ -177,6 +206,11 @@ export class Controls {
     if (p.id === this.dashPointerId) {
       this.dashPointerId = -1;
       this.dashButton.pressed = false;
+      return;
+    }
+    if (p.id === this.itemPointerId) {
+      this.itemPointerId = -1;
+      this.itemButton.pressed = false;
       return;
     }
     if (p.id !== this.stickPointerId) return;

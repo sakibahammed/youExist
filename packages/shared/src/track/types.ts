@@ -30,6 +30,13 @@ export type Zone =
   /** Pushes with force (fx, fy) px/s^2, strongest along its middle. */
   | ({ kind: 'current'; fx: number; fy: number } & Rect);
 
+export interface PickupSpawn {
+  x: number;
+  y: number;
+  kind: 'item' | 'vitamin';
+  rare: boolean;
+}
+
 export interface Section {
   /** 0-3 for the four stages, 4 for the egg arena. */
   stage: number;
@@ -50,8 +57,10 @@ export interface Track {
   solids: Solid[];
   zones: Zone[];
   cellSpawns: { x: number; y: number }[];
-  /** Rare item caches (items arrive in milestone 1.5). */
+  /** Rare item caches in the Fork's dead end. */
   caches: { x: number; y: number }[];
+  /** Bubble spawn points. Rare ones come from the caches. */
+  pickups: PickupSpawn[];
   sections: Section[];
   fork: {
     bottom: number;

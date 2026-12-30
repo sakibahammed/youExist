@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { CONFIG, type Cell, type Solid, type Track, type Zone } from '@youexist/shared';
+import { CONFIG, type Cell, type PickupState, type Solid, type Track, type Zone } from '@youexist/shared';
 import type { Pose } from '../match/LocalMatch';
 import type { Mood } from './moods';
 
@@ -23,7 +23,7 @@ export class TrackRenderer {
     return [this.under, this.over];
   }
 
-  draw(camera: Phaser.Cameras.Scene2D.Camera, mood: Mood, seconds: number, tideY: number, cells: readonly Pose[], cellData: readonly Cell[]): void {
+  draw(camera: Phaser.Cameras.Scene2D.Camera, mood: Mood, seconds: number, tideY: number, cells: readonly Pose[], cellData: readonly Cell[], pickups: readonly PickupState[]): void {
     const view = camera.worldView;
     const top = view.y - 80;
     const bottom = view.bottom + 80;
@@ -33,6 +33,7 @@ export class TrackRenderer {
     this.drawZones(u, top, bottom, seconds);
     this.drawSolids(u, top, bottom, seconds, mood);
     this.drawScent(u, top, bottom, seconds);
+    this.drawPickups(u, pickups, top, bottom, seconds);
     this.drawCells(o, cells, cellData, top, bottom, seconds);
     this.drawTide(o, camera, tideY, seconds);
     this.drawWalls(o, view, mood, seconds);
@@ -184,6 +185,54 @@ export class TrackRenderer {
     }
   }
 
+  /** Floating bubbles: mystery (iridescent), vitamin (green cross) and rare (gold). */
+  private drawPickups(g: Phaser.GameObjects.Graphics, state: readonly PickupState[], top: number, bottom: number, seconds: number): void {
+    const spawns = this.track.pickups;
+    const r = CONFIG.items.pickupRadius;
+    for (let i = 0; i < spawns.length; i++) {
+      const p = spawns[i]!;
+      if (p.y < top || p.y > bottom) continue;
+      const st = state[i]!;
+      const bob = Math.sin(seconds * 2.2 + p.x * 0.05 + i) * 5;
+      const x = p.x;
+      const y = p.y + bob;
+      if (!st.active) {
+        // A faint ring where it will return.
+        g.lineStyle(2, 0xffffff, 0.12);
+        g.strokeCircle(p.x, p.y, r * 0.7);
+        continue;
+      }
+      const hue = p.kind === 'vitamin' ? 0x6ee787 : p.rare ? 0xffd36b : 0x9fc4ff;
+      g.fillStyle(hue, 0.12);
+      g.fillCircle(x, y, r * 1.9);
+      g.fillStyle(hue, 0.28);
+      g.fillCircle(x, y, r);
+      g.lineStyle(3, hue, 0.95);
+      g.strokeCircle(x, y, r);
+      g.fillStyle(0xffffff, 0.8);
+      g.fillCircle(x - r * 0.35, y - r * 0.4, r * 0.2);
+      if (p.kind === 'vitamin') {
+        g.fillStyle(0xffffff, 0.95);
+        g.fillRoundedRect(x - 3, y - 11, 6, 22, 2);
+        g.fillRoundedRect(x - 11, y - 3, 22, 6, 2);
+      } else {
+        // A "?" made of an arc, a stem and a dot.
+        g.lineStyle(4, 0xffffff, 0.95);
+        g.beginPath();
+        g.arc(x, y - 4, 7, Math.PI, Math.PI * 2.6, false);
+        g.strokePath();
+        g.lineBetween(x + 4, y + 2, x, y + 5);
+        g.fillStyle(0xffffff, 0.95);
+        g.fillCircle(x, y + 11, 2.4);
+      }
+      if (p.rare) {
+        const a = seconds * 1.5 + i;
+        g.fillStyle(0xfff0b0, 0.9);
+        g.fillCircle(x + Math.cos(a) * (r + 8), y + Math.sin(a) * (r + 8), 2.6);
+      }
+    }
+  }
+
   /** Gold specks drifting down the correct fork branch toward the player. */
   private drawScent(g: Phaser.GameObjects.Graphics, top: number, bottom: number, seconds: number): void {
     const { scent, top: forkTop, bottom: forkBottom } = this.track.fork;
@@ -221,7 +270,7 @@ export class TrackRenderer {
         g.fillCircle(p.x + Math.cos(a) * r * 0.32, p.y + Math.sin(a) * r * 0.32, r * 0.3);
       }
       // Eyes glare toward the target; angry brows when hunting.
-      const hunting = c.target >= 0 || swollen;
+      const hunting = c.target !== -1 || swollen;
       for (const side of [-1, 1]) {
         const ex = p.x + side * r * 0.36;
         const ey = p.y - r * 0.5;

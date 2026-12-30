@@ -2,19 +2,14 @@ import { describe, expect, it } from 'vitest';
 import { createCells, updateCells } from './cells';
 import { CONFIG, SIM_DT } from './config';
 import { createMatch, createSwimmer, step } from './match';
-import { createRng } from './rng';
+import { testArena } from './testing';
 import { generateTrack } from './track/generate';
 import { createStraightTrack, halfWidthAt, sectionAt, solidContact as solidContactAt } from './track/query';
 import type { Track } from './track/types';
 import { IDLE_INPUT, type MatchState, type PlayerInput, type Swimmer } from './types';
 import { collideWorld, createEnvSample, createTide, sampleEnv, updateTide } from './world';
 
-function arena(track: Track, ...swimmers: Swimmer[]): MatchState {
-  return {
-    seed: 1, tick: 0, time: 0, rng: createRng(1), track, tide: createTide(),
-    cells: createCells(track), swimmers, events: [], bots: 'idle',
-  };
-}
+const arena = (track: Track, ...swimmers: Swimmer[]): MatchState => testArena(track, ...swimmers);
 const at = (id: number, x: number, y: number, o: Partial<Swimmer> = {}): Swimmer => ({ ...createSwimmer(id, false, x, y), ...o });
 const swim = (angle: number): PlayerInput => ({ ...IDLE_INPUT, angle, throttle: 1 });
 
@@ -258,13 +253,19 @@ describe('track connectivity', () => {
     const rows = Math.ceil((t.bottom - t.top) / cell);
     const px = (c: number) => -maxHalf + (c + 0.5) * cell;
     const py = (rw: number) => t.bottom - (rw + 0.5) * cell;
+    // Bucket solids by the rows they touch, so each cell only checks its neighbours.
+    const buckets: Track['solids'][] = Array.from({ length: rows }, () => []);
+    for (const s of t.solids) {
+      if (s.kind === 'bounce') continue; // bounce pads fling but can be passed around or through
+      const extent = (s.kind === 'block' ? s.h / 2 : s.r) + r + cell;
+      const from = Math.max(0, Math.floor((t.bottom - (s.y + extent)) / cell));
+      const to = Math.min(rows - 1, Math.ceil((t.bottom - (s.y - extent)) / cell));
+      for (let rw = from; rw <= to; rw++) buckets[rw]!.push(s);
+    }
     const free = (c: number, rw: number): boolean => {
       const x = px(c), y = py(rw);
       if (Math.abs(x) > halfWidthAt(t, y) - r) return false;
-      for (const s of t.solids) {
-        if (s.kind === 'bounce') continue; // bounce pads fling but can be passed around or through
-        if (solidContactAt(s, x, y, r)) return false;
-      }
+      for (const s of buckets[rw]!) if (solidContactAt(s, x, y, r)) return false;
       return true;
     };
     const seen = new Uint8Array(cols * rows);

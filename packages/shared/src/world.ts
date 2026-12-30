@@ -55,6 +55,15 @@ export function sampleEnv(state: MatchState, s: Swimmer, out: EnvSample): EnvSam
 
 /** Acid pools and the tide. Knockouts are credited to whoever shoved the victim in. */
 export function applyEnvDamage(state: MatchState, s: Swimmer, env: EnvSample, dt: number): void {
+  if (s.shield && (env.acidDps > 0 || env.inTide)) {
+    // The Bubble Shield soaks hazard damage for a few seconds, then pops.
+    s.shieldBudget -= dt;
+    if (s.shieldBudget <= 0) {
+      s.shield = false;
+      state.events.push({ type: 'shieldBreak', id: s.id, by: -1, x: s.x, y: s.y, reason: 'hazard' });
+    }
+    return;
+  }
   if (env.acidDps > 0) damage(state, s, env.acidDps * dt, -1, 'acid');
   if (env.inTide) damage(state, s, CONFIG.tide.dps * dt, -1, 'tide');
 }

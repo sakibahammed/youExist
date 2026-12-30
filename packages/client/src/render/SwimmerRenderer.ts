@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { CONFIG, type Swimmer } from '@youexist/shared';
+import { CONFIG, createSwimmer, type Blob, type Decoy, type Swimmer } from '@youexist/shared';
 import type { Pose } from '../match/LocalMatch';
 
 const COLORS = {
@@ -28,6 +28,9 @@ export class SwimmerRenderer {
   /** Squash impulse per swimmer: amplitude and time since it started. */
   private readonly squashAmp: Float64Array;
   private readonly squashAge: Float64Array;
+  private readonly trail: { x: number; y: number }[] = [];
+  private trailOwner = -1;
+  private readonly ghost: Swimmer = createSwimmer(0, true, 0, 0);
   private readonly points = Array.from({ length: TAIL_SEGMENTS + 1 }, () => new Phaser.Math.Vector2());
   private clock = 0;
   private playerWasReady = true;
@@ -51,9 +54,11 @@ export class SwimmerRenderer {
     poses: readonly Pose[],
     playerId: number,
     frameSeconds: number,
+    leaderId: number,
   ): void {
     this.clock += frameSeconds;
     for (let i = 0; i < this.squashAge.length; i++) this.squashAge[i]! += frameSeconds;
+    this.drawLeaderTrail(g, poses[leaderId], leaderId);
 
     // Knocked-out swimmers underneath, then everyone else, then the player on top.
     for (const s of swimmers) if (!s.alive) this.drawOne(g, s, poses[s.id]!, false, frameSeconds);
@@ -64,9 +69,94 @@ export class SwimmerRenderer {
       this.drawCooldownRing(g, player, poses[playerId]!, frameSeconds);
     }
     for (const s of swimmers) if (s.alive) this.drawHealthBar(g, s, poses[s.id]!, s.id === playerId);
+    for (const s of swimmers) if (s.alive && s.id === leaderId) this.drawCrown(g, poses[s.id]!);
   }
 
-  private drawOne(g: Phaser.GameObjects.Graphics, s: Swimmer, pose: Pose, isPlayer: boolean, dt: number): void {
+  /** A fake swimmer: translucent, cyan, no health bar. */
+  drawDecoy(g: Phaser.GameObjects.Graphics, d: Decoy, alpha: number, dt: number): void {
+    const s = this.ghost;
+    s.id = d.owner;
+    s.vx = d.vx;
+    s.vy = d.vy;
+    s.angle = d.angle;
+    s.alive = true;
+    s.dashTime = 0;
+    s.knockTime = 0;
+    s.invulnTime = 0;
+    // Draw where it is between ticks: back off along its velocity by the unplayed part of the tick.
+    const lag = (1 - alpha) / CONFIG.sim.hz;
+    this.drawOne(g, s, { x: d.x - d.vx * lag, y: d.y - d.vy * lag, angle: d.angle }, false, dt, true);
+    // Fade out in the last second so it reads as expiring.
+    if (d.life < 1) {
+      g.fillStyle(0x070b1a, 0.5 * (1 - d.life));
+      g.fillCircle(d.x - d.vx * lag, d.y - d.vy * lag, R * 1.6);
+    }
+  }
+
+  drawBlob(g: Phaser.GameObjects.Graphics, b: Blob, alpha: number): void {
+    const lag = (1 - alpha) / CONFIG.sim.hz;
+    const x = b.x - b.vx * lag;
+    const y = b.y - b.vy * lag;
+    const wob = 1 + Math.sin(this.clock * 24) * 0.08;
+    g.fillStyle(0xb6e04a, 0.2);
+    g.fillCircle(x, y, CONFIG.items.blob.radius * 1.9);
+    g.fillStyle(0xb6e04a, 0.95);
+    g.fillCircle(x, y, CONFIG.items.blob.radius * 0.8 * wob);
+    g.fillStyle(0xeaffb0, 0.9);
+    g.fillCircle(x - 3, y - 3, 3.5);
+    // Drips trailing behind.
+    g.fillStyle(0xb6e04a, 0.6);
+    g.fillCircle(x - b.vx * 0.022, y - b.vy * 0.022, 4);
+    g.fillCircle(x - b.vx * 0.04, y - b.vy * 0.04, 2.5);
+  }
+
+  private drawCrown(g: Phaser.GameObjects.Graphics, pose: Pose): void {
+    const x = pose.x;
+    const y = pose.y - R - 15 + Math.sin(this.clock * 3) * 1.5;
+    g.fillStyle(0xffd36b, 0.25);
+    g.fillCircle(x, y, 16);
+    g.fillStyle(0xffd36b, 1);
+    g.fillPoints(
+      [
+        { x: x - 11, y: y + 7 },
+        { x: x - 11, y: y - 6 },
+        { x: x - 5, y: y },
+        { x: x, y: y - 9 },
+        { x: x + 5, y: y },
+        { x: x + 11, y: y - 6 },
+        { x: x + 11, y: y + 7 },
+      ] as Phaser.Math.Vector2[],
+      true,
+    );
+    g.fillStyle(0xff6b7a, 1);
+    g.fillCircle(x, y + 2, 2);
+  }
+
+  /** A glowing wake behind the crown holder so everyone can see where they've been heading. */
+  private drawLeaderTrail(g: Phaser.GameObjects.Graphics, pose: Pose | undefined, leaderId: number): void {
+    if (leaderId !== this.trailOwner) {
+      this.trail.length = 0;
+      this.trailOwner = leaderId;
+    }
+    if (!pose) return;
+    const last = this.trail[this.trail.length - 1];
+    if (!last || Math.hypot(pose.x - last.x, pose.y - last.y) > 14) {
+      this.trail.push({ x: pose.x, y: pose.y });
+      if (this.trail.length > 40) this.trail.shift();
+    }
+    const n = this.trail.length;
+    for (let i = 1; i < n; i++) {
+      const f = i / n;
+      const a = this.trail[i - 1]!;
+      const b = this.trail[i]!;
+      g.lineStyle(12 * f + 2, 0xffd36b, 0.12 * f);
+      g.lineBetween(a.x, a.y, b.x, b.y);
+      g.lineStyle(3 * f + 1, 0xfff0b0, 0.5 * f);
+      g.lineBetween(a.x, a.y, b.x, b.y);
+    }
+  }
+
+  private drawOne(g: Phaser.GameObjects.Graphics, s: Swimmer, pose: Pose, isPlayer: boolean, dt: number, isGhost = false): void {
     const speed = Math.hypot(s.vx, s.vy);
     const speedRatio = Math.min(1, speed / CONFIG.swim.maxSpeed);
     const dashing = s.dashTime > 0;
@@ -77,10 +167,10 @@ export class SwimmerRenderer {
     this.tailPhase[s.id] = (this.tailPhase[s.id]! + dt * rate) % 1000;
     const phase = this.tailPhase[s.id]! + s.id;
 
-    const color = !s.alive ? COLORS.dead : isPlayer ? COLORS.player : COLORS.head;
+    const color = isGhost ? 0x9fe8ff : !s.alive ? COLORS.dead : isPlayer ? COLORS.player : COLORS.head;
     // Blink while immune after a hit, so it's clear you can't be hit again yet.
     const blink = s.invulnTime > 0 && Math.floor(this.clock * 16) % 2 === 0;
-    const alpha = !s.alive ? 0.35 : blink ? 0.45 : 1;
+    const alpha = isGhost ? 0.55 : !s.alive ? 0.35 : blink ? 0.45 : 1;
 
     // Dash afterimages trail behind.
     if (dashing) {
@@ -88,6 +178,23 @@ export class SwimmerRenderer {
         g.fillStyle(color, 0.16 / i);
         g.fillCircle(pose.x - (s.vx * i) / 45, pose.y - (s.vy * i) / 45, R * (1 - i * 0.1));
       }
+    }
+
+    if (s.rushTime > 0) {
+      // Sugar Rush: golden speed lines streaming behind.
+      for (let i = 0; i < 4; i++) {
+        const off = ((this.clock * 5 + i * 0.27) % 1) * 38;
+        g.fillStyle(0xffd166, 0.5 * (1 - off / 38));
+        g.fillCircle(pose.x - Math.cos(pose.angle) * (R + off) + Math.sin(pose.angle) * (i - 1.5) * 5, pose.y - Math.sin(pose.angle) * (R + off) - Math.cos(pose.angle) * (i - 1.5) * 5, 2.8);
+      }
+      g.fillStyle(0xffd166, 0.18);
+      g.fillCircle(pose.x, pose.y, R * 2.2);
+    }
+    if (s.slowTime > 0) {
+      // Mucus: a sticky green coat with drips.
+      g.fillStyle(0xb6e04a, 0.35);
+      g.fillCircle(pose.x, pose.y, R * 1.45);
+      g.fillCircle(pose.x + Math.sin(this.clock * 6) * 4, pose.y + R * 1.3 + Math.abs(Math.sin(this.clock * 3)) * 4, 3);
     }
 
     g.save();
@@ -119,6 +226,18 @@ export class SwimmerRenderer {
 
     this.drawEyes(g, dashing, dizzy, alpha);
     g.restore();
+
+    if (s.shield) {
+      // Bubble Shield: shimmering ring that flickers as its hazard time runs out.
+      const low = s.shieldBudget < 1 && s.shieldBudget < CONFIG.items.shield.hazardSeconds;
+      const flicker = low ? 0.5 + 0.5 * Math.sin(this.clock * 30) : 1;
+      g.fillStyle(0x7cf2ff, 0.1 * flicker);
+      g.fillCircle(pose.x, pose.y, R * 2.1);
+      g.lineStyle(3, 0xbff8ff, 0.85 * flicker);
+      g.strokeCircle(pose.x, pose.y, R * 2.1);
+      g.fillStyle(0xffffff, 0.7 * flicker);
+      g.fillCircle(pose.x - R * 1.2, pose.y - R * 1.3, 3);
+    }
   }
 
   private drawEyes(g: Phaser.GameObjects.Graphics, angry: boolean, dizzy: boolean, alpha: number): void {

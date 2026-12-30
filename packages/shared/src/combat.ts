@@ -1,3 +1,4 @@
+import { absorbWithShield, awardBounty } from './bounty';
 import { CONFIG } from './config';
 import { clamp } from './math';
 import { dashAge, isDashing } from './movement';
@@ -34,7 +35,7 @@ function direction(a: Swimmer, b: Swimmer): { x: number; y: number } {
   return d > 1e-6 ? { x: dx / d, y: dy / d } : { x: Math.cos(a.angle), y: Math.sin(a.angle) };
 }
 
-function launch(s: Swimmer, dirX: number, dirY: number, speed: number, seconds: number): void {
+export function launch(s: Swimmer, dirX: number, dirY: number, speed: number, seconds: number): void {
   s.vx = dirX * speed;
   s.vy = dirY * speed;
   s.knockTime = seconds;
@@ -64,11 +65,20 @@ export function damage(state: MatchState, victim: Swimmer, amount: number, by: n
     const credited = creditFor(state, victim);
     victim.knockedOutBy = credited;
     state.events.push({ type: 'knockout', victim: victim.id, by: credited, cause });
+    awardBounty(state, victim, credited, CONFIG.crown.koCoins);
   }
 }
 
 function hit(state: MatchState, attacker: Swimmer, victim: Swimmer): void {
   const b = CONFIG.bump;
+  if (absorbWithShield(state, victim, attacker.id, 'bump')) {
+    // The bubble takes the hit: no damage, no knockback, but the dash ends.
+    victim.invulnTime = b.invulnSeconds;
+    attacker.dashTime = 0;
+    attacker.vx *= b.attackerRecoil;
+    attacker.vy *= b.attackerRecoil;
+    return;
+  }
   const dir = direction(attacker, victim);
   // Knock along the line between them, blended with the attacker's heading,
   // so a hit sends the victim where the attacker was aiming.
@@ -156,7 +166,9 @@ export function checkWallSlam(state: MatchState, s: Swimmer, impactSpeed: number
   if (s.knockTime <= 0 || s.wallSlammed || impactSpeed < b.wallSlamMinSpeed || !s.alive) return;
   s.wallSlammed = true;
   state.events.push({ type: 'wallSlam', victim: s.id, by: creditFor(state, s), x: s.x, y: s.y, damage: b.wallSlamBonus });
+  const by = creditFor(state, s);
   damage(state, s, b.wallSlamBonus, -1, 'wallSlam');
+  if (s.alive) awardBounty(state, s, by, CONFIG.crown.slamCoins); // a knockout already paid its own
 }
 
 /** Free and in play: not knocked out and not inside a white blood cell. */

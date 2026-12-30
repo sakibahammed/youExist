@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { CONFIG, type Swimmer } from '@youexist/shared';
+import { ITEM_STYLES, drawItemIcon } from './itemStyle';
 import type { DashButton } from '../input/Controls';
 
 /** 0 = the start line, 1 = the egg. `leader` is -1 when the player leads. */
@@ -23,6 +24,8 @@ export class Hud {
   private readonly koTitle: Phaser.GameObjects.Text;
   private readonly koSub: Phaser.GameObjects.Text;
   private readonly banner: Phaser.GameObjects.Text;
+  private readonly slotLabel: Phaser.GameObjects.Text;
+  private slot = { x: 0, y: 0, r: 0 };
   private bannerTween: Phaser.Tweens.Tween | undefined;
   private readonly showDashButton: boolean;
   private width = 0;
@@ -39,6 +42,7 @@ export class Hud {
     this.koTitle = this.text(0, 0, 'KNOCKED OUT', 64).setOrigin(0.5).setVisible(false);
     this.koSub = this.text(0, 0, '', 26).setOrigin(0.5).setVisible(false).setAlign('center');
     this.banner = this.text(0, 0, '', 46).setOrigin(0.5).setAlpha(0);
+    this.slotLabel = this.text(0, 0, '', 18).setOrigin(0.5, 0);
   }
 
   /** Big stage-name banner that fades in and out. */
@@ -56,13 +60,24 @@ export class Hud {
     });
   }
 
-  layout(width: number, height: number, dashButton: (x: number, y: number, r: number) => void): void {
+  layout(
+    width: number,
+    height: number,
+    place: { dash: (x: number, y: number, r: number) => void; item: (x: number, y: number, r: number) => void },
+  ): void {
     this.width = width;
     this.height = height;
     const bx = width - DASH_BUTTON_RADIUS - 36;
     const by = height - DASH_BUTTON_RADIUS - 90;
     this.dashLabel.setPosition(bx, by);
-    dashButton(bx, by, this.showDashButton ? DASH_BUTTON_RADIUS : 0);
+    place.dash(bx, by, this.showDashButton ? DASH_BUTTON_RADIUS : 0);
+    // The item slot is a button on touch, and a plain indicator (keys E / right click) on desktop.
+    this.slot = this.showDashButton ? { x: bx - 150, y: by + 40, r: 54 } : { x: 56, y: height - 120, r: 34 };
+    place.item(this.slot.x, this.slot.y, this.showDashButton ? this.slot.r : 0);
+    // Centred under the touch button; left-aligned with the screen edge on desktop so it never clips.
+    this.slotLabel
+      .setOrigin(this.showDashButton ? 0.5 : 0, 0)
+      .setPosition(this.showDashButton ? this.slot.x : 16, this.slot.y + this.slot.r + 8);
     this.feed.forEach((f, i) => f.text.setPosition(width - 16, 16 + i * 28));
     this.banner.setPosition(width / 2, height * 0.28);
     this.koTitle.setPosition(width / 2, height * 0.4);
@@ -71,7 +86,7 @@ export class Hud {
 
   /** Everything this HUD draws, for camera assignment. */
   objects(): Phaser.GameObjects.GameObject[] {
-    return [this.gfx, this.dashLabel, this.koTitle, this.koSub, this.banner, ...this.feed.map((f) => f.text)];
+    return [this.gfx, this.dashLabel, this.koTitle, this.koSub, this.banner, this.slotLabel, ...this.feed.map((f) => f.text)];
   }
 
   /** Add a line to the knockout feed (newest on top). */
@@ -94,10 +109,11 @@ export class Hud {
     this.scene.tweens.add({ targets: this.koSub, alpha: 1, delay: 500, duration: 300 });
   }
 
-  update(player: Swimmer, button: DashButton, dt: number, progress: Progress): void {
+  update(player: Swimmer, button: DashButton, itemButton: DashButton, dt: number, progress: Progress): void {
     const g = this.gfx.clear();
     this.drawHealth(g, player);
     this.drawProgress(g, progress);
+    this.drawSlot(g, player, itemButton);
     if (this.showDashButton && player.alive) this.drawDashButton(g, player, button);
     this.dashLabel.setVisible(this.showDashButton && player.alive);
 
@@ -110,6 +126,30 @@ export class Hud {
     if (!player.alive) {
       g.fillStyle(0x000000, 0.45);
       g.fillRect(0, 0, this.width, this.height);
+    }
+  }
+
+  private drawSlot(g: Phaser.GameObjects.Graphics, s: Swimmer, button: DashButton): void {
+    const { x, y, r } = this.slot;
+    const show = s.alive && r > 0;
+    this.slotLabel.setVisible(show);
+    if (!show) return;
+    const rad = r * (button.pressed ? 0.92 : 1);
+    if (s.item) {
+      const st = ITEM_STYLES[s.item];
+      const pulse = 0.5 + 0.5 * Math.sin(this.scene.time.now / 220);
+      g.fillStyle(st.color, 0.2 + 0.12 * pulse);
+      g.fillCircle(x, y, rad);
+      g.lineStyle(4, st.color, 0.95);
+      g.strokeCircle(x, y, rad);
+      drawItemIcon(g, s.item, x, y, rad * 1.1);
+      this.slotLabel.setText(this.showDashButton ? st.name : `${st.name}\n[E] / right-click`).setColor(st.css);
+    } else {
+      g.fillStyle(0x000000, 0.3);
+      g.fillCircle(x, y, rad);
+      g.lineStyle(3, 0xffffff, 0.25);
+      g.strokeCircle(x, y, rad);
+      this.slotLabel.setText(this.showDashButton ? 'ITEM' : 'no item').setColor('#8d97c7');
     }
   }
 

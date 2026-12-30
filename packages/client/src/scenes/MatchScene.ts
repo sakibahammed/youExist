@@ -1,10 +1,11 @@
 import Phaser from 'phaser';
-import { clamp, halfWidthAt, sectionAt, type KnockoutCause, type MatchEvent } from '@youexist/shared';
+import { CONFIG, clamp, halfWidthAt, sectionAt, type KnockoutCause, type MatchEvent } from '@youexist/shared';
 import { Controls, STICK_RADIUS } from '../input/Controls';
 import { LocalMatch, type MatchConnection, type Pose } from '../match/LocalMatch';
 import { Backdrop } from '../render/Backdrop';
 import { Effects } from '../render/Effects';
 import { Hud } from '../render/Hud';
+import { ITEM_STYLES } from '../render/itemStyle';
 import { SwimmerRenderer } from '../render/SwimmerRenderer';
 import { MOODS, moodAt, type Mood } from '../render/moods';
 import { TrackRenderer } from '../render/TrackRenderer';
@@ -88,8 +89,8 @@ export class MatchScene extends Phaser.Scene {
         0,
         0,
         touch
-          ? 'Drag anywhere to swim\nTap DASH to bump someone'
-          : 'Move the mouse to swim  ·  WASD works too\nClick or Space to DASH into someone',
+          ? 'Drag anywhere to swim\nTap DASH to bump  ·  grab bubbles for items'
+          : 'Move the mouse to swim  ·  WASD works too\nClick or Space to DASH  ·  E or right-click uses your item',
         { fontFamily: 'system-ui, sans-serif', fontSize: '26px', color: '#ffffff', align: 'center' },
       )
       .setOrigin(0.5)
@@ -145,9 +146,12 @@ export class MatchScene extends Phaser.Scene {
     this.backdrop.update(camera);
 
     const tideY = this.match.tideY(alpha);
-    this.trackRenderer.draw(camera, this.mood, this.time.now / 1000, tideY, this.cellPoses, this.match.state.cells);
+    this.trackRenderer.draw(camera, this.mood, this.time.now / 1000, tideY, this.cellPoses, this.match.state.cells, this.match.state.pickups);
     this.swimmerGfx.clear();
-    this.swimmerRenderer.draw(this.swimmerGfx, this.match.state.swimmers, this.poses, this.match.playerId, dt);
+    const state = this.match.state;
+    this.swimmerRenderer.draw(this.swimmerGfx, state.swimmers, this.poses, this.match.playerId, dt, state.leader);
+    for (const d of state.decoys) this.swimmerRenderer.drawDecoy(this.swimmerGfx, d, alpha, dt);
+    for (const b of state.blobs) this.swimmerRenderer.drawBlob(this.swimmerGfx, b, alpha);
     this.effects.update(dt);
     this.drawOverlay(dt);
   }
@@ -229,6 +233,73 @@ export class MatchScene extends Phaser.Scene {
         const v = swimmers[e.victim]!;
         sq.impulse(e.victim, 0.4);
         fx.burst(v.x, v.y, { count: 12, color: 0xffd0e6, speed: 260, size: 3 });
+        break;
+      }
+      case 'pickup': {
+        const hue = e.kind === 'vitamin' ? 0x6ee787 : ITEM_STYLES[e.kind].color;
+        fx.burst(e.x, e.y, { count: 12, color: hue, speed: 190, size: 3.5 });
+        if (e.id === me) {
+          const p = swimmers[me]!;
+          if (e.kind === 'vitamin') fx.float(p.x, p.y - 36, `+${CONFIG.items.vitaminHeal}`, '#6ee787', 32);
+          else fx.float(p.x, p.y - 36, ITEM_STYLES[e.kind].name, ITEM_STYLES[e.kind].css, 28);
+        }
+        break;
+      }
+      case 'itemUsed': {
+        const u = swimmers[e.id]!;
+        const st = ITEM_STYLES[e.kind];
+        sq.impulse(e.id, 0.25);
+        if (e.kind === 'sugar') fx.burst(u.x, u.y, { count: 14, color: st.color, speed: 240, size: 3, angle: u.angle + Math.PI, spread: 1.6 });
+        else if (e.kind === 'shield') fx.ring(u.x, u.y, 44, st.color, 0.35);
+        else if (e.kind === 'decoy') fx.burst(u.x, u.y, { count: 14, color: st.color, speed: 170, size: 3 });
+        else if (e.kind === 'magnet') fx.ring(u.x, u.y, 70, st.color, 0.5);
+        if (e.id === me && (e.kind === 'magnet' || e.kind === 'decoy')) fx.float(u.x, u.y - 36, st.name.toUpperCase() + '!', st.css, 28);
+        break;
+      }
+      case 'shockwave': {
+        const st = ITEM_STYLES.shockwave;
+        fx.ring(e.x, e.y, e.radius, st.color, 0.5);
+        fx.ring(e.x, e.y, e.radius * 0.6, 0xffffff, 0.35);
+        fx.burst(e.x, e.y, { count: 22, color: st.color, speed: 380, size: 3.5 });
+        const p = swimmers[me]!;
+        if (e.id === me) this.shake({ ms: 140, intensity: 0.01 });
+        else if (Math.hypot(p.x - e.x, p.y - e.y) < e.radius) this.shake({ ms: 200, intensity: 0.014 });
+        break;
+      }
+      case 'blobHit': {
+        fx.burst(e.x, e.y, { count: 14, color: ITEM_STYLES.blob.color, speed: 200, size: 3.5 });
+        if (e.victim === me) fx.float(e.x, e.y - 30, 'SPLAT!', ITEM_STYLES.blob.css, 32);
+        break;
+      }
+      case 'decoyPop': {
+        fx.burst(e.x, e.y, { count: 12, color: ITEM_STYLES.decoy.color, speed: 220, size: 3 });
+        fx.float(e.x, e.y - 26, 'POP!', '#9fe8ff', 24);
+        break;
+      }
+      case 'shieldBreak': {
+        const c = ITEM_STYLES.shield.color;
+        fx.ring(e.x, e.y, 56, c, 0.35);
+        fx.burst(e.x, e.y, { count: 14, color: c, speed: 240, size: 3 });
+        if (e.id === me) fx.float(e.x, e.y - 40, e.reason === 'hazard' ? 'Shield popped' : 'BLOCKED!', ITEM_STYLES.shield.css, 28);
+        if (e.by === me && e.reason === 'bump') fx.float(e.x, e.y - 40, 'Blocked!', '#8d97c7', 22);
+        break;
+      }
+      case 'crown': {
+        if (e.id === me) this.hud.report('You took the crown');
+        if (e.id === me) {
+          const p = swimmers[me]!;
+          fx.float(p.x, p.y - 44, 'YOU HAVE THE CROWN!', '#ffd36b', 30);
+        }
+        break;
+      }
+      case 'bounty': {
+        const w = swimmers[e.id]!;
+        fx.burst(w.x, w.y, { count: 24, color: 0xffd36b, speed: 320, size: 4 });
+        this.hud.report(`${this.name(e.id)} claimed the bounty on ${this.name(e.victim, true)}`);
+        if (e.id === me) {
+          fx.float(w.x, w.y - 50, `BOUNTY! +${e.coins}`, '#ffd36b', 36);
+          this.freeze = Math.max(this.freeze, JUICE.pauseHit);
+        }
         break;
       }
       case 'knockout': {
@@ -367,7 +438,7 @@ export class MatchScene extends Phaser.Scene {
     }
 
     const p = this.player();
-    this.hud.update(p, this.controls.dashButton, dt, this.progress());
+    this.hud.update(p, this.controls.dashButton, this.controls.itemButton, dt, this.progress());
     this.drawTideAlarm(g, p.y, dt);
     const alive = this.match.state.swimmers.filter((s) => s.alive).length;
     this.debugText.setText(
@@ -395,7 +466,10 @@ export class MatchScene extends Phaser.Scene {
 
   private layout(gameSize: Phaser.Structs.Size): void {
     this.backdrop.resize(gameSize.width, gameSize.height);
-    this.hud.layout(gameSize.width, gameSize.height, (x, y, r) => this.controls.setDashButton(x, y, r));
+    this.hud.layout(gameSize.width, gameSize.height, {
+      dash: (x, y, r) => this.controls.setDashButton(x, y, r),
+      item: (x, y, r) => this.controls.setItemButton(x, y, r),
+    });
     this.hint.setPosition(gameSize.width / 2, gameSize.height * 0.88);
     this.hint.setWordWrapWidth(gameSize.width - 64);
     this.debugText.y = gameSize.height - 12;

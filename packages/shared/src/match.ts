@@ -1,5 +1,6 @@
 import { createCells, updateCells } from './cells';
 import { resolveDashes, separate } from './combat';
+import { createPickups, updateBlobs, updateDecoys, updateLeader, updatePickups, useItem } from './items';
 import { CONFIG } from './config';
 import { CALM_WATER, applySwim, integrate, tickTimers, tryDash } from './movement';
 import { createRng, nextRange } from './rng';
@@ -47,6 +48,12 @@ export function createSwimmer(id: number, isBot: boolean, x: number, y: number):
     lastHitTime: -Infinity,
     knockedOutBy: -1,
     heldBy: -1,
+    item: null,
+    shield: false,
+    shieldBudget: 0,
+    rushTime: 0,
+    slowTime: 0,
+    coins: 0,
   };
 }
 
@@ -79,6 +86,10 @@ export function createMatch(seed: number, options: MatchOptions = {}): MatchStat
     track,
     tide: createTide(),
     cells: createCells(track),
+    pickups: createPickups({ track }),
+    blobs: [],
+    decoys: [],
+    leader: -1,
     swimmers,
     events: [],
     bots: options.bots ?? 'sparring',
@@ -106,7 +117,10 @@ export function step(state: MatchState, inputs: InputMap, dt: number): void {
     }
     const input = inputFor(state, s, inputs, dt);
     sampleEnv(state, s, env);
+    if (s.rushTime > 0) env.speed *= CONFIG.items.sugar.boost;
+    if (s.slowTime > 0) env.speed *= CONFIG.items.blob.slow;
     if (tryDash(s, input)) state.events.push({ type: 'dash', id: s.id });
+    if (input.useItem) useItem(state, s);
     applySwim(s, input, dt, env);
     applyEnvDamage(state, s, env, dt);
   }
@@ -121,6 +135,10 @@ export function step(state: MatchState, inputs: InputMap, dt: number): void {
   }
   separate(state);
   updateCells(state, dt);
+  updatePickups(state, dt);
+  updateBlobs(state, dt);
+  updateDecoys(state, dt);
+  updateLeader(state);
   updateTide(state.tide, state.track, state.time, dt);
 
   state.tick += 1;

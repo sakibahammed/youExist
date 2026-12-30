@@ -90,6 +90,7 @@ export function createStraightTrack(halfWidth: number, length = 10_000, bottom =
     zones: [],
     cellSpawns: [],
     caches: [],
+    pickups: [],
     sections: [{ stage: 0, name: 'Test', bottom, top: -length }],
     fork: { bottom: -length, top: -length, correct: 1, scent: { x: 0, y: -length } },
     arena: { x: 0, y: -length, r: 0 },

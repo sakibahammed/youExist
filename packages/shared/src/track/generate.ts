@@ -1,6 +1,7 @@
 import { CONFIG } from '../config';
-import { createRng, deriveSeed, nextFloat, nextInt, type Rng } from '../rng';
+import { createRng, deriveSeed, nextFloat, nextInt, nextRange, type Rng } from '../rng';
 import { STAGE_CHUNKS, type Chunk, type Feature } from './chunks';
+import { halfWidthAt, inCircle, solidContact } from './query';
 import type { Track } from './types';
 
 /** Keeps the track's random stream separate from the match's. */
@@ -22,6 +23,7 @@ class Builder {
       zones: [],
       cellSpawns: [],
       caches: [],
+      pickups: [],
       sections: [],
       fork: { bottom: 0, top: 0, correct: 1, scent: { x: 0, y: 0 } },
       arena: { x: 0, y: 0, r: 0 },
@@ -123,7 +125,42 @@ export function generateTrack(seed: number): Track {
   });
 
   buildArena(b);
+  placePickups(t, rng);
   return t;
+}
+
+/** Bubble rows down the track, skipping anything that would sit in a wall, obstacle or acid. */
+function placePickups(t: Track, rng: Rng): void {
+  const items = CONFIG.items;
+  const clear = (x: number, y: number): boolean => {
+    if (Math.abs(x) > halfWidthAt(t, y) - 50) return false;
+    for (const s of t.solids) if (solidContact(s, x, y, 36)) return false;
+    for (const z of t.zones) if (z.kind === 'acid' && inCircle({ x: z.x, y: z.y, r: z.r + 20 }, x, y)) return false;
+    return true;
+  };
+  const add = (x: number, y: number, kind: 'item' | 'vitamin', rare = false): void => {
+    if (clear(x, y)) t.pickups.push({ x, y, kind, rare });
+  };
+
+  // A friendly opening row so the first seconds already have something to grab.
+  for (const x of [-200, -120, -40, 40, 120, 200]) add(x, items.startRowY, 'item');
+
+  // The fork's dead end holds rare caches (placed without the clear check: it is the reward).
+  for (const c of t.caches) {
+    t.pickups.push({ x: c.x - 50, y: c.y, kind: 'item', rare: true });
+    t.pickups.push({ x: c.x + 50, y: c.y, kind: 'item', rare: true });
+  }
+
+  for (let y = items.startRowY - items.rowSpacing; y > t.tideStopY - 60; y -= items.rowSpacing) {
+    const jitterY = y + nextRange(rng, -80, 80);
+    const half = halfWidthAt(t, jitterY) - 90;
+    const count = nextFloat(rng) < 0.55 ? 2 : 1;
+    for (let i = 0; i < count; i++) {
+      const side = count === 2 ? (i === 0 ? -1 : 1) : nextFloat(rng) < 0.5 ? -1 : 1;
+      const x = side * nextRange(rng, 20, Math.max(40, half));
+      add(x, jitterY, nextFloat(rng) < items.vitaminShare ? 'vitamin' : 'item');
+    }
+  }
 }
 
 /** Two lanes around a divider; the egg is up one of them, the other is capped. */

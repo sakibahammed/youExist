@@ -1,0 +1,32 @@
+import { createCells } from './cells';
+import { createPickups } from './items';
+import { createSwimmer } from './match';
+import { createRng } from './rng';
+import { createStraightTrack } from './track/query';
+import type { Track } from './track/types';
+import type { MatchState, Swimmer } from './types';
+import { createTide } from './world';
+
+/** A minimal match around hand-placed swimmers, for tests. */
+export function testArena(track: Track = createStraightTrack(320), ...swimmers: Swimmer[]): MatchState {
+  return {
+    seed: 1,
+    tick: 0,
+    time: 0,
+    rng: createRng(1),
+    track,
+    tide: createTide(),
+    cells: createCells(track),
+    pickups: createPickups({ track }),
+    blobs: [],
+    decoys: [],
+    leader: -1,
+    swimmers,
+    events: [],
+    bots: 'idle',
+  };
+}
+
+export function swimmerAt(id: number, x: number, y: number, overrides: Partial<Swimmer> = {}): Swimmer {
+  return { ...createSwimmer(id, false, x, y), ...overrides };
+}

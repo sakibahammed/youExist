@@ -8,6 +8,8 @@ export * from './combat';
 export * from './sparringBots';
 export * from './world';
 export * from './cells';
+export * from './items';
+export * from './bounty';
 export * from './track/types';
 export * from './track/query';
 export * from './track/generate';

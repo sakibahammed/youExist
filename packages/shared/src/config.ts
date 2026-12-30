@@ -121,6 +121,41 @@ export const CONFIG = {
     /** A knockout within this long of a hit is credited to the hitter. */
     creditSeconds: 4,
   },
+  items: {
+    pickupRadius: 26,
+    vitaminHeal: 35,
+    /** Respawn delay (s) by where the bubble is relative to the pack. */
+    respawnFront: 18,
+    respawnBack: 7,
+    rareRespawnMult: 3,
+    /** Spacing between bubble rows along the track (px) and the opening row. */
+    rowSpacing: 360,
+    startRowY: -240,
+    vitaminShare: 0.35,
+    sugar: { boost: 1.4, seconds: 4 },
+    shield: { hazardSeconds: 3 },
+    shockwave: { radius: 170, speed: 520, knockSeconds: 0.35 },
+    blob: { speed: 520, seconds: 0.8, radius: 16, slowSeconds: 3, slow: 0.5 },
+    decoy: { seconds: 4, speed: 150 },
+    magnet: { seconds: 5, range: 1600, cellSpeedMult: 1.5 },
+    /**
+     * Roll weights by rank: leader (front) to last (back), blended linearly.
+     * Leaders mostly get defence; the back of the pack gets the strong stuff.
+     */
+    weights: {
+      front: { sugar: 10, shield: 40, shockwave: 10, blob: 10, decoy: 5, magnet: 0 },
+      back: { sugar: 25, shield: 10, shockwave: 20, blob: 5, decoy: 10, magnet: 20 },
+      rare: { sugar: 5, shield: 5, shockwave: 30, blob: 0, decoy: 25, magnet: 35 },
+    },
+  },
+  crown: {
+    /** Knocking out or wall-slamming the crown holder grants this Sugar Rush. */
+    bountyRushSeconds: 3,
+    koCoins: 25,
+    slamCoins: 10,
+    /** A challenger must be this far ahead to take the crown, so it doesn't flicker. */
+    takeoverMargin: 30,
+  },
   clash: {
     knockbackSpeed: 620,
     knockSeconds: 0.3,
