@@ -125,7 +125,7 @@ export class TrackRenderer {
   /** Rock photo across the whole view, then the open water painted over it between the walls. */
   private drawBackground(view: Phaser.Geom.Rectangle, mood: Mood, top: number, bottom: number): void {
     if (this.rock) {
-      this.rock.setPosition(view.x, view.y).setSize(view.width, view.height).setTint(dim(mood.edge, 0.7));
+      this.rock.setPosition(view.x, view.y).setSize(view.width, view.height).setTint(dim(mood.tissue, 0.85));
       // Keep the photo fixed to the world, not the screen.
       this.rock.tilePositionX = view.x / ROCK_TILE_SCALE;
       this.rock.tilePositionY = view.y / ROCK_TILE_SCALE;
@@ -260,7 +260,7 @@ export class TrackRenderer {
   }
 
   private drawSolids(g: Phaser.GameObjects.Graphics, top: number, bottom: number, seconds: number, mood: Mood): void {
-    const tint = dim(mood.edge, 0.9);
+    const tint = dim(mood.tissue, 1);
     for (const [i, s] of this.track.solids.entries()) {
       const reach = s.kind === 'block' ? s.h / 2 : s.r;
       const sprite = this.solidSprites[i];

@@ -15,6 +15,7 @@ import {
 } from '@youexist/shared';
 import { Controls, STICK_RADIUS } from '../input/Controls';
 import { LocalMatch, type MatchConnection, type Pose } from '../match/LocalMatch';
+import { Atmosphere } from '../render/Atmosphere';
 import { Backdrop } from '../render/Backdrop';
 import { Effects } from '../render/Effects';
 import { Hud } from '../render/Hud';
@@ -76,6 +77,7 @@ export class MatchScene extends Phaser.Scene {
   private match!: MatchConnection;
   private controls!: Controls;
   private backdrop!: Backdrop;
+  private atmosphere!: Atmosphere;
   private swimmerRenderer!: SwimmerRenderer;
   private effects!: Effects;
   private hud!: Hud;
@@ -159,6 +161,7 @@ export class MatchScene extends Phaser.Scene {
 
     const touch = this.sys.game.device.input.touch;
     this.hud = new Hud(this, touch);
+    this.atmosphere = new Atmosphere(this, this.cameras.main);
     this.hint = this.add
       .text(
         0,
@@ -180,7 +183,7 @@ export class MatchScene extends Phaser.Scene {
 
     // The main camera zooms the world; an unzoomed UI camera draws the HUD on top,
     // since zoom would otherwise scale screen-pinned objects too.
-    const ui = [this.stickGfx, this.hint, this.debugText, ...this.hud.objects()];
+    const ui = [this.stickGfx, this.hint, this.debugText, ...this.hud.objects(), ...this.atmosphere.objects()];
     this.cameras.main.setZoom(this.zoom).ignore(ui);
     this.cameras
       .add(0, 0, this.scale.width, this.scale.height, false, 'ui')
@@ -731,6 +734,7 @@ export class MatchScene extends Phaser.Scene {
     }
 
     const p = this.player();
+    this.atmosphere.update(this.scale.width, this.scale.height, this.mood, p.vx, p.vy, CONFIG.swim.maxSpeed, this.time.now / 1000, p.dashTime > 0);
     this.hud.update(p, this.controls.dashButton, this.controls.itemButton, this.controls.dpad, dt, this.progress());
     this.drawTideAlarm(g, p.y, dt);
     const alive = this.match.state.swimmers.filter((s) => s.alive).length;

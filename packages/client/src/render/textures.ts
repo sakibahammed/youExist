@@ -14,6 +14,9 @@ const FILES = {
 
 type TextureName = keyof typeof FILES;
 
+/** Wall photos are flattened to greyscale so the stage's tissue colour, not the photo's own purple or teal, sets the hue. */
+const GREY: readonly TextureName[] = ['wall', 'mesh', 'fibrin'];
+
 /** Textures that also get a soft round cut-out, for cells and pools. */
 const ROUND: readonly TextureName[] = ['neutrophil', 'rbc', 'acidA', 'acidB'];
 
@@ -46,7 +49,9 @@ export function bakeTextures(scene: Phaser.Scene): void {
     if (!scene.textures.exists(tileKey(name))) {
       const tile = scene.textures.createCanvas(tileKey(name), TILE, TILE);
       if (tile) {
-        drawMirrored(tile.getContext(), source, TILE);
+        const ctx = tile.getContext();
+        drawMirrored(ctx, source, TILE);
+        if (GREY.includes(name)) toGrey(ctx, TILE);
         tile.refresh();
       }
     }
@@ -90,4 +95,18 @@ function drawMirrored(ctx: CanvasRenderingContext2D, img: HTMLImageElement, size
 function drawCover(ctx: CanvasRenderingContext2D, img: HTMLImageElement, size: number): void {
   const side = Math.min(img.width, img.height);
   ctx.drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, size, size);
+}
+
+/** Greyscale with a gentle contrast lift, done by hand because canvas filters are missing on some phones. */
+function toGrey(ctx: CanvasRenderingContext2D, size: number): void {
+  const image = ctx.getImageData(0, 0, size, size);
+  const d = image.data;
+  for (let i = 0; i < d.length; i += 4) {
+    const lum = 0.3 * d[i]! + 0.59 * d[i + 1]! + 0.11 * d[i + 2]!;
+    const v = Math.max(0, Math.min(255, (lum - 128) * 1.25 + 140));
+    d[i] = v;
+    d[i + 1] = v;
+    d[i + 2] = v;
+  }
+  ctx.putImageData(image, 0, 0);
 }
