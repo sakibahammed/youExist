@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import { createRng, nextRange } from '@youexist/shared';
-import { hasTexture, tileKey } from './textures';
+import { MUCOSA_KEY, hasMucosa } from './Mucosa';
 
 interface LayerSpec {
   key: string;
@@ -23,20 +23,21 @@ const LAYERS: readonly LayerSpec[] = [
 
 /** Screen-sized tiling layers of drifting particles, scrolled for parallax. */
 export class Backdrop {
+  private tissue: Phaser.GameObjects.TileSprite | null = null;
+  private scene!: Phaser.Scene;
   private readonly layers: { sprite: Phaser.GameObjects.TileSprite; factor: number }[] = [];
 
   constructor(scene: Phaser.Scene) {
-    // Far glow: a fluorescent-microscopy photo drifting slowly behind everything, added to the water colour.
-    if (hasTexture(scene, 'glow')) {
-      const glow = scene.add
-        .tileSprite(0, 0, scene.scale.width, scene.scale.height, tileKey('glow'))
+    this.scene = scene;
+    // Far wall: the same wet tissue as the walls, drifting slowly behind the action for depth.
+    if (hasMucosa(scene)) {
+      this.tissue = scene.add
+        .tileSprite(0, 0, scene.scale.width, scene.scale.height, MUCOSA_KEY)
         .setOrigin(0)
         .setScrollFactor(0)
         .setDepth(-3.5)
-        .setBlendMode(Phaser.BlendModes.ADD)
-        .setAlpha(0.3)
-        .setTileScale(0.85);
-      this.layers.push({ sprite: glow, factor: 0.12 });
+        .setAlpha(0.7)
+        .setTileScale(1.5);
     }
     for (const [i, spec] of LAYERS.entries()) {
       if (!scene.textures.exists(spec.key)) bakeLayer(scene, spec, 1000 + i);
@@ -54,15 +55,28 @@ export class Backdrop {
     for (const { sprite } of this.layers) sprite.setTint(color);
   }
 
+  /** Colour the far wall to match the stage's tissue. */
+  tintTissue(color: number): void {
+    this.tissue?.setTint(color);
+  }
+
   objects(): Phaser.GameObjects.GameObject[] {
-    return this.layers.map((l) => l.sprite);
+    return [...(this.tissue ? [this.tissue] : []), ...this.layers.map((l) => l.sprite)];
   }
 
   resize(width: number, height: number): void {
+    this.tissue?.setSize(width, height);
     for (const { sprite } of this.layers) sprite.setSize(width, height);
   }
 
   update(camera: Phaser.Cameras.Scene2D.Camera): void {
+    if (this.tissue) {
+      // Slow drift plus a gentle swell, like the wall breathing.
+      const t = this.scene.time.now / 1000;
+      this.tissue.tilePositionX = camera.scrollX * 0.18;
+      this.tissue.tilePositionY = camera.scrollY * 0.18 + Math.sin(t * 0.7) * 6;
+      this.tissue.setAlpha(0.66 + 0.06 * Math.sin(t * 0.9));
+    }
     for (const { sprite, factor } of this.layers) {
       sprite.tilePositionX = camera.scrollX * factor;
       sprite.tilePositionY = camera.scrollY * factor;

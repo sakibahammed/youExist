@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { bakeMucosa } from './Mucosa';
 
 /** Microscopy photos in public/textures (sources and licences: CREDITS.md). */
 const FILES = {
@@ -42,6 +43,7 @@ export function hasTexture(scene: Phaser.Scene, name: TextureName, round = false
 
 /** Turn each loaded photo into a square tile, plus a round cut-out where needed. Safe to call on every restart. */
 export function bakeTextures(scene: Phaser.Scene): void {
+  bakeMucosa(scene);
   for (const name of Object.keys(FILES) as TextureName[]) {
     if (!scene.textures.exists(raw(name))) continue;
     const source = scene.textures.get(raw(name)).getSourceImage() as HTMLImageElement;

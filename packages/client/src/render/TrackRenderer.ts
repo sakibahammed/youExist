@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import { CONFIG, type Cell, type Egg, type PickupState, type Solid, type Track, type Zone } from '@youexist/shared';
 import type { Pose } from '../match/LocalMatch';
 import type { Mood } from './moods';
+import { MUCOSA_KEY, hasMucosa } from './Mucosa';
 import { discKey, hasTexture, tileKey } from './textures';
 
 const BIG = 4000;
@@ -17,7 +18,7 @@ function dim(color: number, f: number): number {
   return (c(16) << 16) | (c(8) << 8) | c(0);
 }
 const TAU = Math.PI * 2;
-const ROCK_TILE_SCALE = 0.7;
+const ROCK_TILE_SCALE = 1.1;
 
 /** Crack paths in egg-local units (x in half-widths, y in half-heights); one more appears per hit. */
 const EGG_CRACKS: readonly number[][] = [
@@ -47,8 +48,8 @@ export class TrackRenderer {
     this.under = scene.add.graphics().setDepth(0);
     this.over = scene.add.graphics().setDepth(5);
     this.channel = scene.add.graphics().setDepth(-4);
-    this.rock = hasTexture(scene, 'wall')
-      ? scene.add.tileSprite(0, 0, 16, 16, tileKey('wall')).setOrigin(0).setDepth(-5).setTileScale(ROCK_TILE_SCALE)
+    this.rock = hasMucosa(scene)
+      ? scene.add.tileSprite(0, 0, 16, 16, MUCOSA_KEY).setOrigin(0).setDepth(-5).setTileScale(ROCK_TILE_SCALE)
       : null;
     this.rockAlpha = this.rock ? ROCK_ALPHA_TEXTURED : ROCK_ALPHA_PLAIN;
     this.solidSprites = track.solids.map((s) => this.solidSprite(scene, s));
@@ -125,7 +126,7 @@ export class TrackRenderer {
   /** Rock photo across the whole view, then the open water painted over it between the walls. */
   private drawBackground(view: Phaser.Geom.Rectangle, mood: Mood, top: number, bottom: number): void {
     if (this.rock) {
-      this.rock.setPosition(view.x, view.y).setSize(view.width, view.height).setTint(dim(mood.tissue, 0.85));
+      this.rock.setPosition(view.x, view.y).setSize(view.width, view.height).setTint(dim(mood.tissue, 0.62));
       // Keep the photo fixed to the world, not the screen.
       this.rock.tilePositionX = view.x / ROCK_TILE_SCALE;
       this.rock.tilePositionY = view.y / ROCK_TILE_SCALE;
@@ -174,9 +175,12 @@ export class TrackRenderer {
       }
       // Soft pulsing glow, then the crisp edge.
       for (const side of [-1, 1]) {
-        g.lineStyle(16 + pulse * 6, mood.edge, 0.06 + pulse * 0.04);
+        // Shadow in the fold, a soft sheen, then a crisp wet highlight on the lip of the wall.
+        g.lineStyle(34, 0x2a0508, 0.22);
+        g.lineBetween(side * (h0 + 6), y0, side * (h1 + 6), y1);
+        g.lineStyle(12 + pulse * 4, mood.edge, 0.1 + pulse * 0.05);
         g.lineBetween(side * h0, y0, side * h1, y1);
-        g.lineStyle(3, mood.edge, 0.65);
+        g.lineStyle(2.5, 0xffe3e8, 0.6);
         g.lineBetween(side * h0, y0, side * h1, y1);
       }
     }

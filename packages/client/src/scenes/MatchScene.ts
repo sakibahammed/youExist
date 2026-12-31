@@ -641,6 +641,7 @@ export class MatchScene extends Phaser.Scene {
     moodAt(track, y, this.mood);
     this.cameras.main.setBackgroundColor(this.mood.bg);
     this.backdrop.tint(this.mood.motes);
+    this.backdrop.tintTissue(this.mood.tissue);
 
     const section = sectionAt(track, y);
     if (section.stage !== this.stage) {

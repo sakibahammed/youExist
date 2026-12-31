@@ -16,11 +16,11 @@ export interface Mood {
 }
 
 export const MOODS: readonly Mood[] = [
-  { bg: 0x2e1614, rock: 0x0d0505, edge: 0xff9a8a, motes: 0xffb09a, tissue: 0xd86a5a }, // Acid Bay: raw pink-red flesh
-  { bg: 0x2e1a0c, rock: 0x0b0603, edge: 0xffc457, motes: 0xe8aa50, tissue: 0xe89a50 }, // The Gate: amber / honey
-  { bg: 0x2e1224, rock: 0x0b0308, edge: 0xff8ab8, motes: 0xe070a0, tissue: 0xe0607f }, // Great Chamber: rose
-  { bg: 0x2c1214, rock: 0x0a0304, edge: 0xff7a6a, motes: 0xff8a70, tissue: 0xc84a4a }, // The Tunnel: deep red, gold glow
-  { bg: 0x2a1e08, rock: 0x0a0702, edge: 0xffd36b, motes: 0xffd36b, tissue: 0xe8b060 }, // Egg arena: warm gold
+  { bg: 0x3a1418, rock: 0x1a0507, edge: 0xff9fb0, motes: 0xffb8c4, tissue: 0xf0a0a8 }, // Acid Bay: moist pink
+  { bg: 0x3a1a14, rock: 0x1a0a06, edge: 0xffc0a0, motes: 0xffc8a8, tissue: 0xf0b09a }, // The Gate: warm blush
+  { bg: 0x38141f, rock: 0x180509, edge: 0xff8ab8, motes: 0xffa0c8, tissue: 0xee98b8 }, // Great Chamber: rose
+  { bg: 0x35121a, rock: 0x160408, edge: 0xff8a9a, motes: 0xff9aa8, tissue: 0xe08898 }, // The Tunnel: deeper crimson
+  { bg: 0x3a2012, rock: 0x1a0d05, edge: 0xffd36b, motes: 0xffd36b, tissue: 0xf0c0a0 }, // Egg arena: warm gold
 ];
 
 const scratch = { r: 0, g: 0, b: 0 };
