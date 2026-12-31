@@ -15,6 +15,7 @@ import {
 } from '@youexist/shared';
 import { Controls, STICK_RADIUS } from '../input/Controls';
 import { LocalMatch, type MatchConnection, type Pose } from '../match/LocalMatch';
+import { Atmosphere } from '../render/Atmosphere';
 import { Backdrop } from '../render/Backdrop';
 import { Effects } from '../render/Effects';
 import { Hud } from '../render/Hud';
@@ -23,6 +24,7 @@ import { addCoins, recordMatchStarted } from '../progress';
 import { loadReplays, saveReplay } from '../replays';
 import { SwimmerRenderer } from '../render/SwimmerRenderer';
 import { MOODS, moodAt, type Mood } from '../render/moods';
+import { bakeTextures, preloadTextures } from '../render/textures';
 import { TrackRenderer } from '../render/TrackRenderer';
 
 const CAMERA = {
@@ -75,6 +77,7 @@ export class MatchScene extends Phaser.Scene {
   private match!: MatchConnection;
   private controls!: Controls;
   private backdrop!: Backdrop;
+  private atmosphere!: Atmosphere;
   private swimmerRenderer!: SwimmerRenderer;
   private effects!: Effects;
   private hud!: Hud;
@@ -112,7 +115,12 @@ export class MatchScene extends Phaser.Scene {
     super('Match');
   }
 
+  preload(): void {
+    preloadTextures(this);
+  }
+
   create(): void {
+    bakeTextures(this);
     this.hintFading = false;
     this.freeze = 0;
     this.zoom = CAMERA.zoom;
@@ -146,13 +154,14 @@ export class MatchScene extends Phaser.Scene {
     this.swimmerRenderer = new SwimmerRenderer(this.match.state.swimmers.length);
 
     this.backdrop = new Backdrop(this);
-    this.trackRenderer = new TrackRenderer(this, this.match.state.track);
+    this.trackRenderer = new TrackRenderer(this, this.match.state.track, this.match.state.cells.length);
     this.swimmerGfx = this.add.graphics().setDepth(2);
     this.effects = new Effects(this);
     this.stickGfx = this.add.graphics().setScrollFactor(0);
 
     const touch = this.sys.game.device.input.touch;
     this.hud = new Hud(this, touch);
+    this.atmosphere = new Atmosphere(this, this.cameras.main);
     this.hint = this.add
       .text(
         0,
@@ -174,7 +183,7 @@ export class MatchScene extends Phaser.Scene {
 
     // The main camera zooms the world; an unzoomed UI camera draws the HUD on top,
     // since zoom would otherwise scale screen-pinned objects too.
-    const ui = [this.stickGfx, this.hint, this.debugText, ...this.hud.objects()];
+    const ui = [this.stickGfx, this.hint, this.debugText, ...this.hud.objects(), ...this.atmosphere.objects()];
     this.cameras.main.setZoom(this.zoom).ignore(ui);
     this.cameras
       .add(0, 0, this.scale.width, this.scale.height, false, 'ui')
@@ -204,6 +213,10 @@ export class MatchScene extends Phaser.Scene {
   private onTap(pointer: Phaser.Input.Pointer): void {
     const mode = this.hud.overlay;
     if (mode === 'play' || this.time.now < this.cardAt) return;
+    if (this.hud.hitCredits(pointer.x, pointer.y)) {
+      window.open(`${import.meta.env.BASE_URL}credits.html`, '_blank');
+      return;
+    }
     if (this.hud.hitAgain(pointer.x, pointer.y)) {
       this.restart();
       return;
@@ -628,6 +641,7 @@ export class MatchScene extends Phaser.Scene {
     moodAt(track, y, this.mood);
     this.cameras.main.setBackgroundColor(this.mood.bg);
     this.backdrop.tint(this.mood.motes);
+    this.backdrop.tintTissue(this.mood.tissue);
 
     const section = sectionAt(track, y);
     if (section.stage !== this.stage) {
@@ -721,6 +735,7 @@ export class MatchScene extends Phaser.Scene {
     }
 
     const p = this.player();
+    this.atmosphere.update(this.scale.width, this.scale.height, this.mood, p.vx, p.vy, CONFIG.swim.maxSpeed, this.time.now / 1000, p.dashTime > 0);
     this.hud.update(p, this.controls.dashButton, this.controls.itemButton, this.controls.dpad, dt, this.progress());
     this.drawTideAlarm(g, p.y, dt);
     const alive = this.match.state.swimmers.filter((s) => s.alive).length;

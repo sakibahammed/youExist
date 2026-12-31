@@ -38,6 +38,7 @@ export class Hud {
   private readonly koSub: Phaser.GameObjects.Text;
   private readonly banner: Phaser.GameObjects.Text;
   private readonly againLabel: Phaser.GameObjects.Text;
+  private readonly creditsLabel: Phaser.GameObjects.Text;
   private readonly hintLabel: Phaser.GameObjects.Text;
   private readonly eggLabel: Phaser.GameObjects.Text;
   private readonly promptLabel: Phaser.GameObjects.Text;
@@ -64,6 +65,7 @@ export class Hud {
     this.koTitle = this.text(0, 0, 'KNOCKED OUT', 64).setOrigin(0.5).setVisible(false);
     this.koSub = this.text(0, 0, '', 26).setOrigin(0.5).setVisible(false).setAlign('center');
     this.banner = this.text(0, 0, '', 46).setOrigin(0.5).setAlpha(0);
+    this.creditsLabel = this.text(0, 0, 'Image credits', 20).setOrigin(0.5).setAlpha(0.6).setVisible(false);
     this.againLabel = this.text(0, 0, 'PLAY AGAIN', 34).setOrigin(0.5).setVisible(false).setColor('#1b1405').setStroke('#ffd166', 0);
     this.hintLabel = this.text(0, 0, '', 20).setOrigin(0.5).setVisible(false).setAlign('center');
     this.eggLabel = this.text(0, 0, '', 17).setOrigin(0.5, 0).setVisible(false);
@@ -118,6 +120,7 @@ export class Hud {
     this.eggLabel.setPosition(width / 2, 52);
     this.promptLabel.setPosition(width / 2, height * 0.2);
     this.placeAgain();
+    this.creditsLabel.setPosition(width / 2, height - 150);
   }
 
   /** The Play Again button is big on the cards and a small pill while spectating. */
@@ -127,6 +130,12 @@ export class Hud {
       ? { x: this.width / 2, y: this.height - 56, w: 250, h: 56 }
       : { x: this.width / 2, y: this.height * 0.66, w: 380, h: 88 };
     this.againLabel.setPosition(this.again.x, this.again.y).setFontSize(pill ? 24 : 36);
+  }
+
+  /** Is a tap at (x, y) on the small credits link under the cards? */
+  hitCredits(x: number, y: number): boolean {
+    if (this.mode !== 'result') return false;
+    return Math.abs(x - this.width / 2) <= 90 && Math.abs(y - (this.height - 150)) <= 28;
   }
 
   /** Is a tap at (x, y) on the Play Again button? */
@@ -142,7 +151,7 @@ export class Hud {
 
   /** Everything this HUD draws, for camera assignment. */
   objects(): Phaser.GameObjects.GameObject[] {
-    return [this.gfx, this.dashLabel, this.koTitle, this.koSub, this.banner, this.againLabel, this.hintLabel, this.eggLabel, this.promptLabel, this.arrowLabel, this.slotLabel, this.draftLabel, ...this.feed.map((f) => f.text)];
+    return [this.gfx, this.dashLabel, this.koTitle, this.koSub, this.banner, this.againLabel, this.creditsLabel, this.hintLabel, this.eggLabel, this.promptLabel, this.arrowLabel, this.slotLabel, this.draftLabel, ...this.feed.map((f) => f.text)];
   }
 
   /** Add a line to the knockout feed (newest on top). */
@@ -193,6 +202,7 @@ export class Hud {
     this.scene.tweens.add({ targets: this.koSub, alpha: 1, delay: 350, duration: 300 });
     this.hintLabel.setText('Space or tap to go again').setPosition(this.width / 2, this.height * 0.66 + 80).setVisible(true);
     this.againLabel.setVisible(true);
+    this.creditsLabel.setVisible(true);
   }
 
   update(player: Swimmer, button: DashButton, itemButton: DashButton, dpad: DPad, dt: number, progress: Progress): void {

@@ -11,14 +11,16 @@ export interface Mood {
   edge: number;
   /** Drifting motes. */
   motes: number;
+  /** Colour of the living tissue walls (multiplies the greyscale photo). */
+  tissue: number;
 }
 
 export const MOODS: readonly Mood[] = [
-  { bg: 0x08140f, rock: 0x030906, edge: 0x7dff9b, motes: 0x5cd68a }, // Acid Bay: sour green / teal
-  { bg: 0x161006, rock: 0x090603, edge: 0xffc457, motes: 0xe0a63c }, // The Gate: amber / honey
-  { bg: 0x16081c, rock: 0x08030b, edge: 0xff7ad9, motes: 0xc069e0 }, // Great Chamber: rose / violet
-  { bg: 0x050c1e, rock: 0x02040b, edge: 0x6aa7ff, motes: 0x5a8cf0 }, // The Tunnel: deep blue / gold glow
-  { bg: 0x1a1204, rock: 0x0a0702, edge: 0xffd36b, motes: 0xffd36b }, // Egg arena: warm gold
+  { bg: 0x3a1418, rock: 0x1a0507, edge: 0xff9fb0, motes: 0xffb8c4, tissue: 0xf0a0a8 }, // Acid Bay: moist pink
+  { bg: 0x3a1a14, rock: 0x1a0a06, edge: 0xffc0a0, motes: 0xffc8a8, tissue: 0xf0b09a }, // The Gate: warm blush
+  { bg: 0x38141f, rock: 0x180509, edge: 0xff8ab8, motes: 0xffa0c8, tissue: 0xee98b8 }, // Great Chamber: rose
+  { bg: 0x35121a, rock: 0x160408, edge: 0xff8a9a, motes: 0xff9aa8, tissue: 0xe08898 }, // The Tunnel: deeper crimson
+  { bg: 0x3a2012, rock: 0x1a0d05, edge: 0xffd36b, motes: 0xffd36b, tissue: 0xf0c0a0 }, // Egg arena: warm gold
 ];
 
 const scratch = { r: 0, g: 0, b: 0 };
@@ -45,5 +47,6 @@ export function moodAt(track: Track, y: number, out: Mood = { ...MOODS[0]! }): M
   out.rock = mix(here.rock, next.rock, t);
   out.edge = mix(here.edge, next.edge, t);
   out.motes = mix(here.motes, next.motes, t);
+  out.tissue = mix(here.tissue, next.tissue, t);
   return out;
 }
