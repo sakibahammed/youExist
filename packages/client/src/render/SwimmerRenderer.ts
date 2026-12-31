@@ -13,6 +13,14 @@ const COLORS = {
 } as const;
 
 const R = CONFIG.swimmer.radius;
+
+/** Mix a 0xRRGGBB colour toward white (t > 0) or black (t < 0). */
+function shade(color: number, t: number): number {
+  const target = t > 0 ? 255 : 0;
+  const k = Math.abs(t);
+  const mix = (c: number) => Math.round(c + (target - c) * k);
+  return (mix((color >> 16) & 255) << 16) | (mix((color >> 8) & 255) << 8) | mix(color & 255);
+}
 const TAIL_LENGTH = 34;
 const TAIL_SEGMENTS = 10;
 /** Tail beats per second at rest and extra per px/s of speed. */
@@ -225,8 +233,17 @@ export class SwimmerRenderer {
       const wave = Math.sin(phase * Math.PI * 2 - t * 6) * amplitude * t;
       this.points[i]!.set(-along, wave);
     }
-    g.lineStyle(3, isPlayer ? COLORS.player : s.alive ? COLORS.tail : COLORS.dead, 0.85 * alpha);
-    g.strokePoints(this.points, false);
+    // Tail: thick near the head, tapering to a wisp, with a bright core so it looks wet and glossy.
+    const tailColor = isPlayer ? COLORS.player : s.alive ? COLORS.tail : COLORS.dead;
+    for (let i = 1; i <= TAIL_SEGMENTS; i++) {
+      const f = i / TAIL_SEGMENTS;
+      const a = this.points[i - 1]!;
+      const b = this.points[i]!;
+      g.lineStyle(5.2 * (1 - f) + 1, shade(tailColor, -0.25), 0.55 * alpha * (1 - f * 0.5));
+      g.lineBetween(a.x, a.y, b.x, b.y);
+      g.lineStyle(2.6 * (1 - f) + 0.6, shade(tailColor, 0.35), 0.9 * alpha * (1 - f * 0.4));
+      g.lineBetween(a.x, a.y, b.x, b.y);
+    }
 
     if (isPlayer) {
       // Pulsing golden halo so you can always find yourself in a crowd.
@@ -244,14 +261,30 @@ export class SwimmerRenderer {
     const age = this.squashAge[s.id]!;
     const sq = this.squashAmp[s.id]! * Math.exp(-age * SQUASH_DECAY) * Math.cos(age * SQUASH_FREQ);
     const stretch = (dashing ? 0.12 : 0) + sq;
+    const hw = 2 * R * (1 + stretch);
+    const hh = 2 * R * (1 - stretch * 0.6);
+    // Soft translucent body: dark rim, main colour, then a lighter core shifted toward the lit side.
+    g.fillStyle(shade(color, -0.45), alpha);
+    g.fillEllipse(0, 0, hw * 1.06, hh * 1.06);
     g.fillStyle(color, alpha);
-    g.fillEllipse(0, 0, 2 * R * (1 + stretch), 2 * R * (1 - stretch * 0.6));
+    g.fillEllipse(-R * 0.04, -R * 0.04, hw * 0.94, hh * 0.94);
+    g.fillStyle(shade(color, 0.35), 0.8 * alpha);
+    g.fillEllipse(-R * 0.1, -R * 0.2, hw * 0.66, hh * 0.58);
+    // Cap at the front of the head, like the glossy tip of a real cell.
+    g.fillStyle(shade(color, 0.55), 0.35 * alpha);
+    g.fillEllipse(R * 0.45, 0, hw * 0.4, hh * 0.7);
     if (isPlayer) {
       g.lineStyle(3, 0xffffff, 0.95 * alpha);
-      g.strokeEllipse(0, 0, 2 * R * (1 + stretch), 2 * R * (1 - stretch * 0.6));
+      g.strokeEllipse(0, 0, hw * 1.06, hh * 1.06);
+    } else {
+      g.lineStyle(1.5, shade(color, 0.6), 0.5 * alpha);
+      g.strokeEllipse(0, 0, hw * 1.04, hh * 1.04);
     }
-    g.fillStyle(0xffffff, 0.8 * alpha);
-    g.fillCircle(R * 0.15, -R * 0.4, R * 0.28);
+    // Wet specular glint.
+    g.fillStyle(0xffffff, 0.9 * alpha);
+    g.fillEllipse(-R * 0.2, -R * 0.52, R * 0.55, R * 0.26);
+    g.fillStyle(0xffffff, 0.55 * alpha);
+    g.fillCircle(-R * 0.55, -R * 0.22, R * 0.1);
 
     this.drawEyes(g, dashing, dizzy, alpha);
     g.restore();
@@ -291,9 +324,11 @@ export class SwimmerRenderer {
         continue;
       }
       g.fillStyle(0xffffff, alpha);
-      g.fillCircle(ex, ey, 3.4);
+      g.fillCircle(ex, ey, 3.7);
       g.fillStyle(COLORS.pupil, alpha);
-      g.fillCircle(ex + 1.1, ey, 1.9);
+      g.fillCircle(ex + 1.2, ey, 2.2);
+      g.fillStyle(0xffffff, 0.95 * alpha);
+      g.fillCircle(ex + 0.6, ey - 0.9, 0.8);
       if (angry) {
         // Brows slant down toward the middle.
         g.lineStyle(2.2, COLORS.pupil, alpha);

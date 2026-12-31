@@ -23,6 +23,7 @@ import { addCoins, recordMatchStarted } from '../progress';
 import { loadReplays, saveReplay } from '../replays';
 import { SwimmerRenderer } from '../render/SwimmerRenderer';
 import { MOODS, moodAt, type Mood } from '../render/moods';
+import { bakeTextures, preloadTextures } from '../render/textures';
 import { TrackRenderer } from '../render/TrackRenderer';
 
 const CAMERA = {
@@ -112,7 +113,12 @@ export class MatchScene extends Phaser.Scene {
     super('Match');
   }
 
+  preload(): void {
+    preloadTextures(this);
+  }
+
   create(): void {
+    bakeTextures(this);
     this.hintFading = false;
     this.freeze = 0;
     this.zoom = CAMERA.zoom;
@@ -146,7 +152,7 @@ export class MatchScene extends Phaser.Scene {
     this.swimmerRenderer = new SwimmerRenderer(this.match.state.swimmers.length);
 
     this.backdrop = new Backdrop(this);
-    this.trackRenderer = new TrackRenderer(this, this.match.state.track);
+    this.trackRenderer = new TrackRenderer(this, this.match.state.track, this.match.state.cells.length);
     this.swimmerGfx = this.add.graphics().setDepth(2);
     this.effects = new Effects(this);
     this.stickGfx = this.add.graphics().setScrollFactor(0);
@@ -204,6 +210,10 @@ export class MatchScene extends Phaser.Scene {
   private onTap(pointer: Phaser.Input.Pointer): void {
     const mode = this.hud.overlay;
     if (mode === 'play' || this.time.now < this.cardAt) return;
+    if (this.hud.hitCredits(pointer.x, pointer.y)) {
+      window.open(`${import.meta.env.BASE_URL}credits.html`, '_blank');
+      return;
+    }
     if (this.hud.hitAgain(pointer.x, pointer.y)) {
       this.restart();
       return;

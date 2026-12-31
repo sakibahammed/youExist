@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { createRng, nextRange } from '@youexist/shared';
+import { hasTexture, tileKey } from './textures';
 
 interface LayerSpec {
   key: string;
@@ -25,12 +26,25 @@ export class Backdrop {
   private readonly layers: { sprite: Phaser.GameObjects.TileSprite; factor: number }[] = [];
 
   constructor(scene: Phaser.Scene) {
+    // Far glow: a fluorescent-microscopy photo drifting slowly behind everything, added to the water colour.
+    if (hasTexture(scene, 'glow')) {
+      const glow = scene.add
+        .tileSprite(0, 0, scene.scale.width, scene.scale.height, tileKey('glow'))
+        .setOrigin(0)
+        .setScrollFactor(0)
+        .setDepth(-3.5)
+        .setBlendMode(Phaser.BlendModes.ADD)
+        .setAlpha(0.3)
+        .setTileScale(0.85);
+      this.layers.push({ sprite: glow, factor: 0.12 });
+    }
     for (const [i, spec] of LAYERS.entries()) {
       if (!scene.textures.exists(spec.key)) bakeLayer(scene, spec, 1000 + i);
       const sprite = scene.add
         .tileSprite(0, 0, scene.scale.width, scene.scale.height, spec.key)
         .setOrigin(0)
-        .setScrollFactor(0);
+        .setScrollFactor(0)
+        .setDepth(-3);
       this.layers.push({ sprite, factor: spec.factor });
     }
   }

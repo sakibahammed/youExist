@@ -2,9 +2,22 @@ import Phaser from 'phaser';
 import { CONFIG, type Cell, type Egg, type PickupState, type Solid, type Track, type Zone } from '@youexist/shared';
 import type { Pose } from '../match/LocalMatch';
 import type { Mood } from './moods';
+import { discKey, hasTexture, tileKey } from './textures';
 
 const BIG = 4000;
+/** Wall rock stays see-through enough for the photo texture beneath it to show. */
+const ROCK_ALPHA_TEXTURED = 0.45;
+const ROCK_ALPHA_PLAIN = 0.94;
+
+type Sprite = Phaser.GameObjects.Image | Phaser.GameObjects.TileSprite;
+
+/** Scale a colour's brightness, to tint a photo down to a stage mood. */
+function dim(color: number, f: number): number {
+  const c = (shift: number) => Math.min(255, Math.round(((color >> shift) & 255) * f));
+  return (c(16) << 16) | (c(8) << 8) | c(0);
+}
 const TAU = Math.PI * 2;
+const ROCK_TILE_SCALE = 0.7;
 
 /** Crack paths in egg-local units (x in half-widths, y in half-heights); one more appears per hit. */
 const EGG_CRACKS: readonly number[][] = [
@@ -19,17 +32,76 @@ const EGG_CRACKS: readonly number[][] = [
 export class TrackRenderer {
   private readonly under: Phaser.GameObjects.Graphics;
   private readonly over: Phaser.GameObjects.Graphics;
+  /** Paints the open water over the rock photo, so the photo only shows outside the walls. */
+  private readonly channel: Phaser.GameObjects.Graphics;
+  private readonly rock: Phaser.GameObjects.TileSprite | null;
+  private readonly solidSprites: (Sprite | null)[];
+  private readonly zoneSprites: (Sprite | null)[];
+  private readonly cellSprites: Phaser.GameObjects.Image[] = [];
+  private readonly rockAlpha: number;
   private readonly poly = Array.from({ length: 4 }, () => new Phaser.Math.Vector2());
   private readonly wavePoints: Phaser.Math.Vector2[] = Array.from({ length: 28 }, () => new Phaser.Math.Vector2());
 
-  constructor(scene: Phaser.Scene, private readonly track: Track) {
+  constructor(scene: Phaser.Scene, private readonly track: Track, cellCount: number) {
     // Zones and solids draw under swimmers, the tide and walls over them.
     this.under = scene.add.graphics().setDepth(0);
     this.over = scene.add.graphics().setDepth(5);
+    this.channel = scene.add.graphics().setDepth(-4);
+    this.rock = hasTexture(scene, 'wall')
+      ? scene.add.tileSprite(0, 0, 16, 16, tileKey('wall')).setOrigin(0).setDepth(-5).setTileScale(ROCK_TILE_SCALE)
+      : null;
+    this.rockAlpha = this.rock ? ROCK_ALPHA_TEXTURED : ROCK_ALPHA_PLAIN;
+    this.solidSprites = track.solids.map((s) => this.solidSprite(scene, s));
+    this.zoneSprites = track.zones.map((z, i) => this.zoneSprite(scene, z, i));
+    if (hasTexture(scene, 'neutrophil', true)) {
+      for (let i = 0; i < cellCount; i++) {
+        this.cellSprites.push(scene.add.image(0, 0, discKey('neutrophil')).setDepth(4.9).setVisible(false));
+      }
+    }
+  }
+
+  private solidSprite(scene: Phaser.Scene, s: Solid): Sprite | null {
+    if (s.kind === 'block' && hasTexture(scene, 'mesh')) {
+      return scene.add
+        .tileSprite(s.x, s.y, s.w - 6, s.h - 6, tileKey('mesh'))
+        .setDepth(-0.5)
+        .setTileScale(0.4)
+        .setVisible(false);
+    }
+    if (s.kind === 'pillar' && hasTexture(scene, 'rbc', true)) {
+      return scene.add.image(s.x, s.y, discKey('rbc')).setDisplaySize(s.r * 2.1, s.r * 2.1).setDepth(-0.5).setVisible(false);
+    }
+    return null;
+  }
+
+  private zoneSprite(scene: Phaser.Scene, z: Zone, index: number): Sprite | null {
+    if (z.kind === 'acid') {
+      const key = index % 2 === 0 ? 'acidA' : 'acidB';
+      if (!hasTexture(scene, key, true)) return null;
+      return scene.add
+        .image(z.x, z.y, discKey(key))
+        .setDisplaySize((z.r + 6) * 2, (z.r + 6) * 2)
+        .setDepth(-0.4)
+        .setBlendMode(Phaser.BlendModes.ADD)
+        .setTint(0x9dffb4)
+        .setAlpha(0.6)
+        .setVisible(false);
+    }
+    if (z.kind === 'mucus' && hasTexture(scene, 'fibrin')) {
+      return scene.add
+        .tileSprite(z.x, z.y, z.w, z.h, tileKey('fibrin'))
+        .setDepth(-0.45)
+        .setTileScale(0.35)
+        .setTint(0xffd27a)
+        .setAlpha(0.5)
+        .setVisible(false);
+    }
+    return null;
   }
 
   objects(): Phaser.GameObjects.GameObject[] {
-    return [this.under, this.over];
+    const sprites = [...this.solidSprites, ...this.zoneSprites].filter((o): o is Sprite => o !== null);
+    return [this.under, this.over, this.channel, ...(this.rock ? [this.rock] : []), ...sprites, ...this.cellSprites];
   }
 
   draw(camera: Phaser.Cameras.Scene2D.Camera, mood: Mood, seconds: number, tideY: number, cells: readonly Pose[], cellData: readonly Cell[], pickups: readonly PickupState[], egg: Egg, eggHits: number): void {
@@ -39,6 +111,7 @@ export class TrackRenderer {
     const u = this.under.clear();
     const o = this.over.clear();
 
+    this.drawBackground(view, mood, top, bottom);
     this.drawZones(u, top, bottom, seconds);
     this.drawSolids(u, top, bottom, seconds, mood);
     this.drawScent(u, top, bottom, seconds);
@@ -47,6 +120,32 @@ export class TrackRenderer {
     this.drawCells(o, cells, cellData, top, bottom, seconds);
     this.drawTide(o, camera, tideY, seconds);
     this.drawWalls(o, view, mood, seconds);
+  }
+
+  /** Rock photo across the whole view, then the open water painted over it between the walls. */
+  private drawBackground(view: Phaser.Geom.Rectangle, mood: Mood, top: number, bottom: number): void {
+    if (this.rock) {
+      this.rock.setPosition(view.x, view.y).setSize(view.width, view.height).setTint(dim(mood.edge, 0.7));
+      // Keep the photo fixed to the world, not the screen.
+      this.rock.tilePositionX = view.x / ROCK_TILE_SCALE;
+      this.rock.tilePositionY = view.y / ROCK_TILE_SCALE;
+    }
+    const c = this.channel.clear();
+    const t = this.track;
+    c.fillStyle(mood.bg, 1);
+    const p = this.poly;
+    for (let i = 0; i < t.wallY.length - 1; i++) {
+      const y0 = t.wallY[i]!;
+      const y1 = t.wallY[i + 1]!;
+      if (y0 < top || y1 > bottom) continue;
+      const h0 = t.wallHalf[i]!;
+      const h1 = t.wallHalf[i + 1]!;
+      p[0]!.x = -h0; p[0]!.y = y0;
+      p[1]!.x = h0; p[1]!.y = y0;
+      p[2]!.x = h1; p[2]!.y = y1;
+      p[3]!.x = -h1; p[3]!.y = y1;
+      c.fillPoints(p, true);
+    }
   }
 
   private drawWalls(g: Phaser.GameObjects.Graphics, view: Phaser.Geom.Rectangle, mood: Mood, seconds: number): void {
@@ -64,7 +163,7 @@ export class TrackRenderer {
       const h0 = t.wallHalf[i]!;
       const h1 = t.wallHalf[i + 1]!;
 
-      g.fillStyle(mood.rock, 0.94);
+      g.fillStyle(mood.rock, this.rockAlpha);
       for (const side of [-1, 1]) {
         const p = this.poly;
         p[0]!.x = side * h0; p[0]!.y = y0;
@@ -86,7 +185,7 @@ export class TrackRenderer {
     for (const y of [t.bottom, t.top]) {
       if (y < top || y > bottom) continue;
       const half = t.wallHalf[y === t.bottom ? 0 : t.wallHalf.length - 1]!;
-      g.fillStyle(mood.rock, 0.94);
+      g.fillStyle(mood.rock, this.rockAlpha);
       g.fillRect(-half - 8, y === t.bottom ? y : y - BIG, half * 2 + 16, BIG);
       g.lineStyle(3, mood.edge, 0.65);
       g.lineBetween(-half, y, half, y);
@@ -94,8 +193,12 @@ export class TrackRenderer {
   }
 
   private drawZones(g: Phaser.GameObjects.Graphics, top: number, bottom: number, seconds: number): void {
-    for (const z of this.track.zones) {
-      if (!visible(z, top, bottom)) continue;
+    for (const [i, z] of this.track.zones.entries()) {
+      const sprite = this.zoneSprites[i];
+      const shown = visible(z, top, bottom);
+      sprite?.setVisible(shown);
+      if (!shown) continue;
+      if (sprite && z.kind === 'acid') sprite.setRotation(seconds * 0.12 + i);
       switch (z.kind) {
         case 'acid': {
           const wob = Math.sin(seconds * 2 + z.x) * 3;
@@ -103,14 +206,14 @@ export class TrackRenderer {
           g.fillCircle(z.x, z.y, z.r + 26 + wob);
           g.fillStyle(0x4dff7a, 0.18);
           g.fillCircle(z.x, z.y, z.r + 8 + wob);
-          g.fillStyle(0x7dff9b, 0.38);
+          g.fillStyle(0x7dff9b, sprite ? 0.14 : 0.38);
           g.fillCircle(z.x, z.y, z.r - 4);
           g.lineStyle(3, 0xc6ffd5, 0.7);
           g.strokeCircle(z.x, z.y, z.r);
           break;
         }
         case 'mucus':
-          g.fillStyle(0xe8b84a, 0.22);
+          g.fillStyle(0xe8b84a, sprite ? 0.1 : 0.22);
           g.fillRoundedRect(z.x - z.w / 2, z.y - z.h / 2, z.w, z.h, 28);
           g.lineStyle(2, 0xffe08a, 0.45);
           g.strokeRoundedRect(z.x - z.w / 2, z.y - z.h / 2, z.w, z.h, 28);
@@ -157,16 +260,21 @@ export class TrackRenderer {
   }
 
   private drawSolids(g: Phaser.GameObjects.Graphics, top: number, bottom: number, seconds: number, mood: Mood): void {
-    for (const s of this.track.solids) {
+    const tint = dim(mood.edge, 0.9);
+    for (const [i, s] of this.track.solids.entries()) {
       const reach = s.kind === 'block' ? s.h / 2 : s.r;
-      if (s.y + reach < top || s.y - reach > bottom) continue;
-      this.drawSolid(g, s, seconds, mood);
+      const sprite = this.solidSprites[i];
+      const shown = s.y + reach >= top && s.y - reach <= bottom;
+      sprite?.setVisible(shown);
+      if (!shown) continue;
+      sprite?.setTint(tint);
+      this.drawSolid(g, s, seconds, mood, sprite != null);
     }
   }
 
-  private drawSolid(g: Phaser.GameObjects.Graphics, s: Solid, seconds: number, mood: Mood): void {
+  private drawSolid(g: Phaser.GameObjects.Graphics, s: Solid, seconds: number, mood: Mood, textured: boolean): void {
     if (s.kind === 'block') {
-      g.fillStyle(mood.rock, 0.96);
+      g.fillStyle(mood.rock, textured ? 0.3 : 0.96);
       g.fillRoundedRect(s.x - s.w / 2, s.y - s.h / 2, s.w, s.h, Math.min(16, s.h / 2));
       g.fillStyle(mood.edge, 0.16);
       g.fillRoundedRect(s.x - s.w / 2, s.y - s.h / 2, s.w, s.h, Math.min(16, s.h / 2));
@@ -175,7 +283,7 @@ export class TrackRenderer {
     } else if (s.kind === 'pillar') {
       g.fillStyle(mood.edge, 0.1);
       g.fillCircle(s.x, s.y, s.r + 14);
-      g.fillStyle(mood.rock, 0.96);
+      g.fillStyle(mood.rock, textured ? 0.25 : 0.96);
       g.fillCircle(s.x, s.y, s.r);
       g.fillStyle(mood.edge, 0.2);
       g.fillCircle(s.x, s.y, s.r);
@@ -217,19 +325,52 @@ export class TrackRenderer {
       g.strokeCircle(x, y, cfg.pulseRadius - (cfg.pulseRadius - r - 14) * warn);
     }
 
-    // The shell: stacked ovals for depth.
+    // The egg cell: a ring of small cells around a thick translucent shell, around a speckled interior.
     const w = r * 0.9 * breathe;
     const h = r * 1.12 * breathe;
-    g.fillStyle(0xd99a2b, 1);
-    g.fillEllipse(x, y, w * 2, h * 2);
+    const CUMULUS = 22;
+    for (let i = 0; i < CUMULUS; i++) {
+      const a = (i / CUMULUS) * TAU + Math.sin(seconds * 0.4 + i) * 0.03;
+      const d = 1.2 + 0.07 * Math.sin(i * 2.3 + seconds * 0.8);
+      const cx = x + Math.cos(a) * w * d;
+      const cy = y + Math.sin(a) * h * d;
+      const cr = r * (0.17 + 0.04 * Math.sin(i * 1.7));
+      g.fillStyle(0xb9742b, 0.55);
+      g.fillCircle(cx, cy, cr * 1.15);
+      g.fillStyle(0xffd08a, 0.75);
+      g.fillCircle(cx - cr * 0.15, cy - cr * 0.15, cr * 0.85);
+      g.fillStyle(0xfff3d6, 0.7);
+      g.fillCircle(cx - cr * 0.35, cy - cr * 0.35, cr * 0.28);
+    }
+    // Shell (thick, glassy) then the interior.
+    g.fillStyle(0xd99a2b, 0.9);
+    g.fillEllipse(x, y, w * 2.18, h * 2.18);
+    g.fillStyle(0xffe2a0, 0.6);
+    g.fillEllipse(x, y, w * 2.04, h * 2.04);
+    g.fillStyle(0xe8a640, 1);
+    g.fillEllipse(x, y, w * 1.82, h * 1.82);
     g.fillStyle(0xffc857, 1);
-    g.fillEllipse(x - 2, y - 2, w * 1.85, h * 1.85);
+    g.fillEllipse(x - 2, y - 2, w * 1.68, h * 1.68);
     g.fillStyle(0xffe9a8, 0.95);
-    g.fillEllipse(x - w * 0.18, y - h * 0.22, w * 1.2, h * 1.25);
-    g.fillStyle(0xffffff, 0.8);
-    g.fillEllipse(x - w * 0.42, y - h * 0.5, w * 0.34, h * 0.24);
+    g.fillEllipse(x - w * 0.14, y - h * 0.18, w * 1.18, h * 1.22);
+    // Granular cytoplasm and a faint nucleus.
+    for (let i = 0; i < 26; i++) {
+      const a = i * 2.399963;
+      const d = Math.sqrt((i + 0.5) / 26) * 0.78;
+      g.fillStyle(i % 3 === 0 ? 0xc98524 : 0xfff6dc, i % 3 === 0 ? 0.3 : 0.45);
+      g.fillCircle(x + Math.cos(a) * w * d, y + Math.sin(a) * h * d, 1.4 + (i % 4) * 0.5);
+    }
+    g.fillStyle(0xd99a2b, 0.35);
+    g.fillCircle(x + w * 0.12, y + h * 0.1, r * 0.3);
+    g.lineStyle(1.5, 0xb9742b, 0.4);
+    g.strokeCircle(x + w * 0.12, y + h * 0.1, r * 0.3);
+    // Glassy shine and rim.
+    g.fillStyle(0xffffff, 0.85);
+    g.fillEllipse(x - w * 0.46, y - h * 0.52, w * 0.4, h * 0.22);
+    g.fillStyle(0xffffff, 0.4);
+    g.fillCircle(x - w * 0.7, y - h * 0.2, r * 0.07);
     g.lineStyle(3, 0xfff3c4, 0.9);
-    g.strokeEllipse(x, y, w * 2, h * 2);
+    g.strokeEllipse(x, y, w * 2.18, h * 2.18);
 
     // Cracks grow with the best player's progress.
     g.lineStyle(3, 0x6b3d05, 0.9);
@@ -330,21 +471,30 @@ export class TrackRenderer {
     const r = CONFIG.cell.radius;
     for (const c of cells) {
       const p = poses[c.id]!;
-      if (p.y + r < top || p.y - r > bottom) continue;
+      const sprite = this.cellSprites[c.id];
+      const shown = p.y + r >= top && p.y - r <= bottom;
+      sprite?.setVisible(shown);
+      if (!shown) continue;
       const swollen = c.holding >= 0;
       const wob = 1 + Math.sin(seconds * 3 + c.id) * 0.04 + (swollen ? 0.1 : 0);
       g.fillStyle(0xffe6f0, 0.1);
       g.fillCircle(p.x, p.y, r * 1.9);
-      g.fillStyle(0xf6d6e4, 0.9);
-      g.fillCircle(p.x, p.y, r * wob);
+      if (sprite) {
+        // The cell skin is a real white-blood-cell photo, slowly turning; eyes and outline stay on top.
+        sprite.setPosition(p.x, p.y).setRotation(seconds * 0.25 + c.id).setDisplaySize(r * wob * 2.3, r * wob * 2.3);
+        sprite.setTint(swollen ? 0xffb0b0 : 0xffffff);
+      } else {
+        g.fillStyle(0xf6d6e4, 0.9);
+        g.fillCircle(p.x, p.y, r * wob);
+        // Nucleus: a three-lobed blob.
+        g.fillStyle(0xb06aff, 0.85);
+        for (let i = 0; i < 3; i++) {
+          const a = seconds * 0.6 + (i / 3) * TAU;
+          g.fillCircle(p.x + Math.cos(a) * r * 0.32, p.y + Math.sin(a) * r * 0.32, r * 0.3);
+        }
+      }
       g.lineStyle(3, 0xffffff, 0.8);
       g.strokeCircle(p.x, p.y, r * wob);
-      // Nucleus: a three-lobed blob.
-      g.fillStyle(0xb06aff, 0.85);
-      for (let i = 0; i < 3; i++) {
-        const a = seconds * 0.6 + (i / 3) * TAU;
-        g.fillCircle(p.x + Math.cos(a) * r * 0.32, p.y + Math.sin(a) * r * 0.32, r * 0.3);
-      }
       // Eyes glare toward the target; angry brows when hunting.
       const hunting = c.target !== -1 || swollen;
       for (const side of [-1, 1]) {
