@@ -1,5 +1,9 @@
 import Phaser from 'phaser';
+import { inject } from '@vercel/analytics';
 import { MatchScene } from './scenes/MatchScene';
+
+// Vercel Web Analytics: page views only, no cookies. Does nothing outside a Vercel deployment.
+inject();
 
 // Portrait-first: 720x1280 is always visible; EXPAND grows the wider side to fill the screen.
 const game = new Phaser.Game({

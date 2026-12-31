@@ -13,6 +13,7 @@
     "vite": "^8.4.6"
   },
   "dependencies": {
+    "@vercel/analytics": "^2.0.1",
     "@youexist/shared": "workspace:^",
     "phaser": "^4.3.0"
   }
