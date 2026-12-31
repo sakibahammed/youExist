@@ -37,7 +37,7 @@ export class Backdrop {
         .setScrollFactor(0)
         .setDepth(-3.5)
         .setAlpha(0.7)
-        .setTileScale(1.5);
+        .setTileScale(0.85);
     }
     for (const [i, spec] of LAYERS.entries()) {
       if (!scene.textures.exists(spec.key)) bakeLayer(scene, spec, 1000 + i);

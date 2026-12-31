@@ -1,9 +1,9 @@
 import Phaser from 'phaser';
 
 /** Tile size in pixels. The texture wraps in both directions, so it repeats without seams. */
-const N = 512;
+const N = 1024;
 /** Transverse ridges (rugae) per tile. Whole number, so the pattern tiles. */
-const RIDGES = 9;
+const RIDGES = 16;
 
 export const MUCOSA_KEY = 'tex-mucosa';
 
@@ -95,7 +95,10 @@ export function bakeMucosa(scene: Phaser.Scene): void {
       const blush = fbm(u, v, 2, 3, 53); // large patches that are redder (more blood close to the surface)
       const ridged = 1 - Math.abs(2 * fbm(u, v, 5, 3, 71) - 1);
       const vessel = clamp01((ridged - 0.84) * 7) * 0.75; // thin, branching, darker red
-      const grain = (noise(x * 0.7, y * 0.7, N, 97) - 0.5) * 0.06;
+      const grain = (hash(x, y, 97) - 0.5) * 0.06;
+      // Fine wrinkles criss-crossing the folds, and tiny pits, so close up it is never smooth.
+      const wrinkle = (fbm(u, v, 24, 3, 131) - 0.5) * 0.34;
+      const pit = Math.pow(clamp01(1 - Math.abs(2 * noise(x / 8, y / 8, N / 8, 151) - 1) * 3), 3) * 0.16;
 
       // Creases are deep red, crowns light pink, blushed patches shift toward red.
       const crown = 0.35 + 0.65 * h;
@@ -106,7 +109,7 @@ export function bakeMucosa(scene: Phaser.Scene): void {
       g = mix(g, 90, blush * 0.35);
       b = mix(b, 105, blush * 0.35);
 
-      const light = 0.8 - slope * 0.55 + grain;
+      const light = 0.8 - slope * 0.55 + grain + wrinkle - pit;
       r *= light;
       g *= light;
       b *= light;

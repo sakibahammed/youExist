@@ -24,7 +24,7 @@ function dim(color: number, f: number): number {
   return (c(16) << 16) | (c(8) << 8) | c(0);
 }
 const TAU = Math.PI * 2;
-const ROCK_TILE_SCALE = 1.1;
+const ROCK_TILE_SCALE = 0.7;
 
 /** Crack paths in egg-local units (x in half-widths, y in half-heights); one more appears per hit. */
 const EGG_CRACKS: readonly number[][] = [
@@ -68,11 +68,11 @@ export class TrackRenderer {
   }
 
   private solidSprite(scene: Phaser.Scene, s: Solid): Sprite | null {
-    if (s.kind === 'block' && hasTexture(scene, 'mesh')) {
+    if (s.kind === 'block' && hasMucosa(scene)) {
       return scene.add
-        .tileSprite(s.x, s.y, s.w - 6, s.h - 6, tileKey('mesh'))
+        .tileSprite(s.x, s.y, s.w, s.h, MUCOSA_KEY)
         .setDepth(-0.5)
-        .setTileScale(0.4)
+        .setTileScale(0.6)
         .setVisible(false);
     }
     if (s.kind === 'pillar' && hasTexture(scene, 'rbc', true)) {
@@ -99,8 +99,8 @@ export class TrackRenderer {
         .tileSprite(z.x, z.y, z.w, z.h, tileKey('fibrin'))
         .setDepth(-0.45)
         .setTileScale(0.35)
-        .setTint(0xffd27a)
-        .setAlpha(0.5)
+        .setTint(0xffe2a8)
+        .setAlpha(0.28)
         .setVisible(false);
     }
     return null;
@@ -203,6 +203,78 @@ export class TrackRenderer {
     }
   }
 
+  /** One lobe of wet tissue; `rot` turns its long axis (radians). */
+  private lobe(g: Phaser.GameObjects.Graphics, x: number, y: number, rx: number, ry: number, rot: number, mood: Mood, r1: number, r2: number): void {
+    g.save();
+    g.translateCanvas(x, y);
+    g.rotateCanvas(rot);
+    g.fillStyle(0x2a070c, 0.55);
+    g.fillEllipse(0, 0, rx * 2.3, ry * 2.3);
+    g.fillStyle(dim(mood.tissue, 0.45 + 0.35 * r1), 0.92);
+    g.fillEllipse(0, -ry * 0.05, rx * 2, ry * 2);
+    g.fillStyle(dim(mood.tissue, 0.95), 0.55);
+    g.fillEllipse(-rx * 0.1, -ry * 0.4, rx * 1.2, ry * 0.8);
+    g.fillStyle(0xffe3e8, 0.5);
+    g.fillEllipse(-rx * 0.3, -ry * 0.55, rx * 0.6, ry * 0.35);
+    g.restore();
+  }
+
+  /** A solid's rim: tissue lobes all the way round, so it reads as a lump of flesh and not a drawn shape. */
+  private rimBlock(g: Phaser.GameObjects.Graphics, s: Extract<Solid, { kind: 'block' }>, mood: Mood, seconds: number): void {
+    const hw = s.w / 2;
+    const hh = s.h / 2;
+    const step = 24;
+    // Fill the middle with lobes first, so the block is a solid lump with no hollow in it.
+    const rows = Math.max(1, Math.round(s.h / 22) - 1);
+    const cols = Math.max(2, Math.round(s.w / 26) - 1);
+    for (let row = 0; row < rows; row++) {
+      for (let col = 0; col < cols; col++) {
+        const k = Math.round(s.x * 3 + s.y * 5 + row * 101 + col * 17);
+        const r1 = rand(k);
+        const r2 = rand(k + 1);
+        const x = s.x - hw + ((col + 0.5 + (row % 2) * 0.3) / cols) * s.w * 0.96 + 3;
+        const y = s.y - hh + ((row + 0.5) / rows) * s.h;
+        const swell = 1 + 0.06 * Math.sin(seconds * 1.2 + k);
+        this.lobe(g, x, y, (s.w / cols) * (0.7 + 0.3 * r1) * swell, (13 + 8 * r2) * swell, (r2 - 0.5) * 0.5, mood, r1, r2);
+      }
+    }
+    const sides: Array<[number, number, number, number, number]> = [
+      // x0, y0, dx, dy (unit along the side), normal angle
+      [s.x - hw, s.y - hh, 1, 0, -Math.PI / 2],
+      [s.x + hw, s.y - hh, 0, 1, 0],
+      [s.x + hw, s.y + hh, -1, 0, Math.PI / 2],
+      [s.x - hw, s.y + hh, 0, -1, Math.PI],
+    ];
+    for (const [x0, y0, dx, dy, normal] of sides) {
+      const len = dx !== 0 ? s.w : s.h;
+      const count = Math.max(2, Math.round(len / step));
+      for (let i = 0; i < count; i++) {
+        const f = (i + 0.5) / count;
+        const k = Math.round(s.x * 3 + s.y * 5 + i * 13 + normal * 7);
+        const r1 = rand(k);
+        const r2 = rand(k + 1);
+        const swell = 1 + 0.06 * Math.sin(seconds * 1.2 + k);
+        const out = 1 + 3 * r2;
+        const cx = x0 + dx * len * f + Math.cos(normal) * out;
+        const cy = y0 + dy * len * f + Math.sin(normal) * out;
+        this.lobe(g, cx, cy, (len / count) * (0.8 + 0.4 * r1) * swell, (12 + 10 * r2) * swell, normal + Math.PI / 2, mood, r1, r2);
+      }
+    }
+  }
+
+  private rimPillar(g: Phaser.GameObjects.Graphics, s: Extract<Solid, { kind: 'pillar' }>, mood: Mood, seconds: number): void {
+    const count = Math.max(8, Math.round((Math.PI * 2 * s.r) / 22));
+    for (let i = 0; i < count; i++) {
+      const a = (i / count) * Math.PI * 2;
+      const k = Math.round(s.x * 3 + s.y * 5 + i * 11);
+      const r1 = rand(k);
+      const r2 = rand(k + 1);
+      const swell = 1 + 0.06 * Math.sin(seconds * 1.2 + k);
+      const d = s.r + 3 + 3 * r2;
+      this.lobe(g, s.x + Math.cos(a) * d, s.y + Math.sin(a) * d, ((Math.PI * s.r) / count) * (0.9 + 0.3 * r1) * swell, (9 + 8 * r2) * swell, a + Math.PI / 2, mood, r1, r2);
+    }
+  }
+
   /** The wall's lip: soft, wet lobes of tissue that swell slowly, so the edge never reads as a straight line. */
   private drawLips(g: Phaser.GameObjects.Graphics, view: Phaser.Geom.Rectangle, mood: Mood, seconds: number): void {
     const t = this.track;
@@ -257,7 +329,7 @@ export class TrackRenderer {
         case 'mucus':
           g.fillStyle(0xe8b84a, sprite ? 0.1 : 0.22);
           g.fillRoundedRect(z.x - z.w / 2, z.y - z.h / 2, z.w, z.h, 28);
-          g.lineStyle(2, 0xffe08a, 0.45);
+          g.lineStyle(6, 0xffe08a, 0.16);
           g.strokeRoundedRect(z.x - z.w / 2, z.y - z.h / 2, z.w, z.h, 28);
           break;
         case 'channel': {
@@ -302,7 +374,7 @@ export class TrackRenderer {
   }
 
   private drawSolids(g: Phaser.GameObjects.Graphics, top: number, bottom: number, seconds: number, mood: Mood): void {
-    const tint = dim(mood.tissue, 1);
+    const tint = dim(mood.tissue, 0.5);
     for (const [i, s] of this.track.solids.entries()) {
       const reach = s.kind === 'block' ? s.h / 2 : s.r;
       const sprite = this.solidSprites[i];
@@ -316,7 +388,16 @@ export class TrackRenderer {
 
   private drawSolid(g: Phaser.GameObjects.Graphics, s: Solid, seconds: number, mood: Mood, textured: boolean): void {
     if (s.kind === 'block') {
-      g.fillStyle(mood.rock, textured ? 0.3 : 0.96);
+      if (textured) {
+        // Inner shadow so the mass looks thick, then a rim of lobes.
+        g.fillStyle(mood.rock, 0.55);
+        g.fillRoundedRect(s.x - s.w / 2, s.y - s.h / 2, s.w, s.h, Math.min(16, s.h / 2));
+        g.lineStyle(14, 0x2a070c, 0.4);
+        g.strokeRoundedRect(s.x - s.w / 2 + 5, s.y - s.h / 2 + 5, s.w - 10, s.h - 10, Math.min(12, s.h / 2));
+        this.rimBlock(g, s, mood, seconds);
+        return;
+      }
+      g.fillStyle(mood.rock, 0.96);
       g.fillRoundedRect(s.x - s.w / 2, s.y - s.h / 2, s.w, s.h, Math.min(16, s.h / 2));
       g.fillStyle(mood.edge, 0.16);
       g.fillRoundedRect(s.x - s.w / 2, s.y - s.h / 2, s.w, s.h, Math.min(16, s.h / 2));
@@ -325,7 +406,13 @@ export class TrackRenderer {
     } else if (s.kind === 'pillar') {
       g.fillStyle(mood.edge, 0.1);
       g.fillCircle(s.x, s.y, s.r + 14);
-      g.fillStyle(mood.rock, textured ? 0.25 : 0.96);
+      if (textured) {
+        g.fillStyle(mood.rock, 0.25);
+        g.fillCircle(s.x, s.y, s.r);
+        this.rimPillar(g, s, mood, seconds);
+        return;
+      }
+      g.fillStyle(mood.rock, 0.96);
       g.fillCircle(s.x, s.y, s.r);
       g.fillStyle(mood.edge, 0.2);
       g.fillCircle(s.x, s.y, s.r);
