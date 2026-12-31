@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { CONFIG, type Cell, type Egg, type PickupState, type Solid, type Track, type Zone } from '@youexist/shared';
+import { CONFIG, halfWidthAt, type Cell, type Egg, type PickupState, type Solid, type Track, type Zone } from '@youexist/shared';
 import type { Pose } from '../match/LocalMatch';
 import type { Mood } from './moods';
 import { MUCOSA_KEY, hasMucosa } from './Mucosa';
@@ -11,6 +11,12 @@ const ROCK_ALPHA_TEXTURED = 0.45;
 const ROCK_ALPHA_PLAIN = 0.94;
 
 type Sprite = Phaser.GameObjects.Image | Phaser.GameObjects.TileSprite;
+
+/** Cheap deterministic 0..1 value from an integer, for varying the folds. */
+function rand(n: number): number {
+  const x = Math.sin(n * 127.1 + 311.7) * 43758.5453;
+  return x - Math.floor(x);
+}
 
 /** Scale a colour's brightness, to tint a photo down to a stage mood. */
 function dim(color: number, f: number): number {
@@ -175,15 +181,16 @@ export class TrackRenderer {
       }
       // Soft pulsing glow, then the crisp edge.
       for (const side of [-1, 1]) {
-        // Shadow in the fold, a soft sheen, then a crisp wet highlight on the lip of the wall.
-        g.lineStyle(34, 0x2a0508, 0.22);
-        g.lineBetween(side * (h0 + 6), y0, side * (h1 + 6), y1);
-        g.lineStyle(12 + pulse * 4, mood.edge, 0.1 + pulse * 0.05);
-        g.lineBetween(side * h0, y0, side * h1, y1);
-        g.lineStyle(2.5, 0xffe3e8, 0.6);
-        g.lineBetween(side * h0, y0, side * h1, y1);
+        // Depth: the rock darkens in steps going back from the lip, like looking into a fold.
+        for (let k = 0; k < 4; k++) {
+          g.lineStyle(26, 0x1a0306, 0.13);
+          g.lineBetween(side * (h0 + 8 + k * 22), y0, side * (h1 + 8 + k * 22), y1);
+        }
+        g.lineStyle(10 + pulse * 3, mood.edge, 0.07 + pulse * 0.03);
+        g.lineBetween(side * (h0 + 2), y0, side * (h1 + 2), y1);
       }
     }
+    this.drawLips(g, view, mood, seconds);
 
     // Start and top caps.
     for (const y of [t.bottom, t.top]) {
@@ -193,6 +200,37 @@ export class TrackRenderer {
       g.fillRect(-half - 8, y === t.bottom ? y : y - BIG, half * 2 + 16, BIG);
       g.lineStyle(3, mood.edge, 0.65);
       g.lineBetween(-half, y, half, y);
+    }
+  }
+
+  /** The wall's lip: soft, wet lobes of tissue that swell slowly, so the edge never reads as a straight line. */
+  private drawLips(g: Phaser.GameObjects.Graphics, view: Phaser.Geom.Rectangle, mood: Mood, seconds: number): void {
+    const t = this.track;
+    const SPACING = 28;
+    const first = Math.ceil((view.y - 60) / SPACING);
+    const last = Math.floor((view.bottom + 60) / SPACING);
+    for (let i = first; i <= last; i++) {
+      const y = i * SPACING;
+      if (y > t.bottom || y < t.top) continue;
+      const hw = halfWidthAt(t, y);
+      for (const side of [-1, 1]) {
+        const r1 = rand(i * 2 + (side > 0 ? 1 : 0));
+        const r2 = rand(i * 7 + 3 + (side > 0 ? 5 : 0));
+        const swell = 1 + 0.07 * Math.sin(seconds * 1.1 + i * 0.9 + side);
+        const rx = (8 + 12 * r1 * r1) * swell;
+        const ry = (28 + 26 * r2) * swell;
+        const cx = side * (hw + 6 + 5 * r2);
+        const cy = y + (r1 - 0.5) * 18;
+        // Dark crease behind, then the pink body of the fold, then a wet highlight on its lit side.
+        g.fillStyle(0x2a070c, 0.5);
+        g.fillEllipse(cx, cy, rx * 2.3, ry * 2.2);
+        g.fillStyle(dim(mood.tissue, 0.45 + 0.35 * r1), 0.9);
+        g.fillEllipse(cx - side * 2, cy, rx * 2, ry * 1.9);
+        g.fillStyle(dim(mood.tissue, 0.95), 0.55);
+        g.fillEllipse(cx - side * rx * 0.35, cy - ry * 0.2, rx * 1.1, ry * 1.0);
+        g.fillStyle(0xffe3e8, 0.5);
+        g.fillEllipse(cx - side * rx * 0.55, cy - ry * 0.45, rx * 0.5, ry * 0.4);
+      }
     }
   }
 
